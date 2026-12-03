@@ -1358,7 +1358,7 @@ function toast(t){ const x = toastEl(); x.textContent = t; x.style.opacity = 1; 
 const toSerial = s => Math.round(Date.parse(s+'T00:00:00Z')/864e5) + 25569;
 const isoOf = n => { const d = dt(n); return d.y+'-'+String(d.m).padStart(2,'0')+'-'+String(d.d).padStart(2,'0'); };
 let ROLE = 'b', TAB = 'day', REAL_ROLE = 'b';   // REAL_ROLE — роль входу; ROLE — що показуємо (власник може дивитись «як Каріна / як Вова»)
-const APP_VER = '03.12a';
+const APP_VER = '03.12b';
 const TABS = [['report','📋 Звіт дня'],['tasks','🎯 Завдання'],['day','День'],['plan','План'],['map','Карта'],['scout','Огляди'],['agro','Агрозвіт'],['history','Історія поля'],['overview','Огляд'],['fields','Поля'],['inputs','Гібриди і ресурси'],['fuel','Пальне'],['tech','Техніка'],['batt','🔋 АКБ'],['stock','Склад'],['journal','Журнал'],['settings','Довідники']];
 function pushRow(sheet, obj){ const s = RAW[sheet]; s.r.push(s.h.map(h => obj[h] ?? null)); }
 function recompute(){ const keep = YEAR; MODEL = compute(RAW); if(MODEL.years.includes(keep)) YEAR = keep; }
@@ -4056,8 +4056,30 @@ function plowBlock(n){
   const t = fut[0];
   if(t) box.append(el('div', {}, (t.d===t0 ? 'Сьогодні' : dm(t.d))+': '+t.st+' — '+t.why.join('; ')));
   box.append(el('div', {}, (f.days ? (f.summary || '').split(' · ').slice(1).join(' · ') : '') || P.summary || ''));
+  const cf = ROLE==='o' ? plowFacts(n).slice(0, 3) : [];
+  if(cf.length) box.append(el('div', {class:'note', style:'margin-top:4px'}, '🎯 Факт: ', ...cf.map((x, i) => el('span', {}, (i ? ' · ' : '')+plowFactTxt(x)))));
   if(P.cal) box.append(el('div', {style:'opacity:.7'}, 'Орний шар 0–28 см; % НВ — для ґрунтового класу моделі «'+P.cal.name+'» (НВ '+P.cal.fc+' м³/м³, '+P.cal.how+'). Стиглість ~50–85 % НВ. Модель ~9 км — перед виїздом перевірте ком ґрунту в долоні.'+(P.simplified ? ' Прогноз ґрунту недоступний — спрощений розрахунок.' : '')));
   return box;
+}
+// 🎯 калібрування вікон оранки фактом (tools/plowcal.py у dolynske-data → geo/weather.json plow_calib): орали / не вийшло vs % НВ і поріг поля — лише власнику
+const PLOWV = {strict:['модель суворіша', 'var(--warn)'], loose:['модель м’якша', 'var(--bad)'], match:['збіг', 'var(--good)'], dry:['сухо', 'var(--muted)'], nodata:['немає даних', 'var(--muted)']};
+function plowFacts(n){ const C = (FWX.data || {}).plow_calib; return C && C.facts ? C.facts.filter(x => (x.fields || [x.label]).includes(n) || x.label===n || (LEGACY[n] && x.label===LEGACY[n])) : []; }
+function plowFactTxt(x){ const v = PLOWV[x.v] || ['', ''];
+  return (x.res==='failed' ? '✗ не вийшло ' : '✓ зорали ')+x.d.slice(8,10)+'.'+x.d.slice(5,7)+(x.res!=='failed' && x.ha_rec ? ' '+nf(x.ha_rec, 0)+' га' : '')+(x.r!=null ? ' при '+x.r+' % НВ (поріг '+x.thr+')' : '')+' — '+v[0]+(x.flag ? '; '+x.flag : ''); }
+function plowCalibBlock(){
+  const C = (FWX.data || {}).plow_calib; if(ROLE!=='o' || !C || !C.summary) return null;
+  const S = C.summary, list = (C.facts || []).filter(x => x.v!=='dry' || x.res==='failed').slice(0, 12);
+  const d = el('details', {class:'note', style:'flex-basis:100%;margin-top:4px'}, el('summary', {}, '🎯 Прогноз vs факт оранки: '+(S.count.strict || 0)+' раз модель суворіша, '+(S.count.loose || 0)+' — м’якша'+(S.suggest && S.suggest.length ? ' · є пропозиція порогу' : '')),
+    el('div', {style:'margin:4px 0'}, S.text));
+  if(list.length) d.append(el('div', {style:'overflow-x:auto;max-width:100%'}, el('table', {style:'border-collapse:collapse;font-size:12px;min-width:560px'}, el('tr', {}, ...['Дата', 'Поле', 'Факт', 'га облік / GPS', '% НВ / поріг', 'Модель'].map(h => el('th', {style:'text-align:left;padding:2px 6px'}, h))),
+    ...list.map(x => el('tr', {style:'border-top:1px solid var(--line)'}, el('td', {style:'padding:2px 6px;text-align:left;vertical-align:top'}, x.d.slice(8,10)+'.'+x.d.slice(5,7)+'.'+x.d.slice(2,4)), el('td', {style:'padding:2px 6px;text-align:left;vertical-align:top'}, x.label),
+      el('td', {style:'padding:2px 6px;text-align:left;vertical-align:top'}, x.res==='failed' ? '✗ не вийшло' : '✓ зорали', x.note ? el('div', {style:'opacity:.7'}, x.note) : ''),
+      el('td', {style:'padding:2px 6px;text-align:left;vertical-align:top'}, nf(x.ha_rec || 0, 0)+' / '+(x.ha_gps!=null ? nf(x.ha_gps, 1) : '—'), x.flag ? el('div', {style:'color:var(--warn)'}, x.flag) : ''),
+      el('td', {style:'padding:2px 6px;text-align:left;vertical-align:top'}, (x.r!=null ? x.r+' / '+x.thr : '—'), el('div', {style:'opacity:.7'}, x.src || '')),
+      el('td', {style:'padding:2px 6px;text-align:left;vertical-align:top;color:'+(PLOWV[x.v] || ['', ''])[1]}, (PLOWV[x.v] || [''])[0]))))));
+  (S.suggest || []).forEach(g => d.append(el('div', {style:'margin-top:4px;color:var(--warn)'}, '➜ '+g.field+': поріг '+g.thr+' % НВ ('+(g.shift > 0 ? '+' : '')+g.shift+' п.) — '+g.why+'. Внести — скажіть Claude «так» (ref/plow.json field_adj).')));
+  d.append(el('div', {style:'opacity:.7;margin-top:4px'}, 'Факт — облік Карини (до 30.11 — файли бухгалтера) і «не вийшло» зі слів Вови; GPS — покриття плуга за Fort (може глушитись РЕБ). «Модель» — що показував застосунок того дня, до 03.12 — ретроспектива ERA5-Land. Поріг міняє лише власник, коли по полю ≥ 2 однакові розбіжності.'));
+  return d;
 }
 // ======= ТРИВОГИ (етап 0b): ai/alerts.json (tools/alerts.py — погода, перезимівля, супутник) + оренда паїв (лише власник,
 // рахується тут: дані паїв зашифровані паролем власника, geo/leases.enc.json тим самим ключем, що й шар «Паї»)
@@ -4434,7 +4456,8 @@ function renderMapLegend(){
     else { const P = ((FWX.data || {}).points || {})['Захід'], pl = P && P.plow;
       lg.append(sw(PLOWCOL['так'], 'сьогодні можна орати'), sw(PLOWCOL['обмежено'], 'обмежено'), sw(PLOWCOL['ні'], 'не можна'), sw(PLOW_UNH, 'спершу дозібрати'), sw(PLOW_NONE, 'оранка не потрібна / немає даних'));
       const left = d3.sum(Object.values((FWX.data || {}).fields || {}), r => (r.plow || {}).left || 0);
-      lg.append(el('span', {class:'note'}, ' · лишилось зорати ~'+nf(left, 0)+' га'+(pl ? ' · '+pl.summary : ''))); }
+      lg.append(el('span', {class:'note'}, ' · лишилось зорати ~'+nf(left, 0)+' га'+(pl ? ' · '+pl.summary : '')));
+      const cb = plowCalibBlock(); if(cb) lg.append(cb); }
   } else if(MAPV.mode==='yield') lg.append(sw(YCOL(0.2), 'вище середньої по культурі > 10%'), sw(YCOL(0), '±10%'), sw(YCOL(-0.2), 'нижче > 10%'), sw(YCOL(null), 'немає даних'));
   else { const cs = [...new Set((REF.prl || []).filter(r => r.y===YEAR).map(r => r.c))]; cs.forEach(c => lg.append(sw(cropColor(c), c))); lg.append(sw('#9aa0a6', 'немає даних')); }
   const tot = d3.sum(MAPV.geo.features, f => f.properties.ha_geom);
