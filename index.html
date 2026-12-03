@@ -1358,7 +1358,7 @@ function toast(t){ const x = toastEl(); x.textContent = t; x.style.opacity = 1; 
 const toSerial = s => Math.round(Date.parse(s+'T00:00:00Z')/864e5) + 25569;
 const isoOf = n => { const d = dt(n); return d.y+'-'+String(d.m).padStart(2,'0')+'-'+String(d.d).padStart(2,'0'); };
 let ROLE = 'b', TAB = 'day', REAL_ROLE = 'b';   // REAL_ROLE — роль входу; ROLE — що показуємо (власник може дивитись «як Каріна / як Вова»)
-const APP_VER = '03.12b';
+const APP_VER = '03.12c';
 const TABS = [['report','📋 Звіт дня'],['tasks','🎯 Завдання'],['day','День'],['plan','План'],['map','Карта'],['scout','Огляди'],['agro','Агрозвіт'],['history','Історія поля'],['overview','Огляд'],['fields','Поля'],['inputs','Гібриди і ресурси'],['fuel','Пальне'],['tech','Техніка'],['batt','🔋 АКБ'],['stock','Склад'],['journal','Журнал'],['settings','Довідники']];
 function pushRow(sheet, obj){ const s = RAW[sheet]; s.r.push(s.h.map(h => obj[h] ?? null)); }
 function recompute(){ const keep = YEAR; MODEL = compute(RAW); if(MODEL.years.includes(keep)) YEAR = keep; }
@@ -4967,10 +4967,20 @@ const posObj = p => p ? {lat:+p.coords.latitude.toFixed(6), lon:+p.coords.longit
 function fieldOfPoint(g){ if(!g) return null; const r = fieldAt(g.lat, g.lon); if(!r) return null; return {field:fieldsOf(r.f)[0], inside:r.inside, m:Math.round(r.m)}; }
 
 // --- EXIF: координати з фото (галерея). iPhone інколи їх вирізає — тоді беремо телефон або питаємо поле
-async function exifGps(file){
-  try{ const v = new DataView(await file.slice(0, 256*1024).arrayBuffer()); if(v.getUint16(0)!==0xFFD8) return null;
-    let o = 2; while(o < v.byteLength-10){ const m = v.getUint16(o), len = v.getUint16(o+2); if(m===0xFFE1 && v.getUint32(o+4)===0x45786966) return tiffGps(v, o+10); if((m & 0xFF00)!==0xFF00) break; o += 2+len; }
-  }catch(e){} return null; }
+async function exifGps(file){ return (await exifInfo(file)).gps; }
+// EXIF: {gps, taken} — taken: дата зйомки 'YYYY-MM-DDTHH:MM' (DateTimeOriginal, інакше DateTime)
+async function exifInfo(file){
+  try{ const v = new DataView(await file.slice(0, 256*1024).arrayBuffer()); if(v.getUint16(0)!==0xFFD8) return {gps:null, taken:null};
+    let o = 2; while(o < v.byteLength-10){ const m = v.getUint16(o), len = v.getUint16(o+2); if(m===0xFFE1 && v.getUint32(o+4)===0x45786966){ const t = o+10; return {gps:tiffGps(v, t), taken:tiffDate(v, t)}; } if((m & 0xFF00)!==0xFF00) break; o += 2+len; }
+  }catch(e){} return {gps:null, taken:null}; }
+function tiffDate(v, t){
+  try{ const le = v.getUint16(t)===0x4949, u16 = o => v.getUint16(o, le), u32 = o => v.getUint32(o, le);
+    const str = e => { let s = ''; const n = u32(e+4), p = n > 4 ? t+u32(e+8) : e+8; for(let k = 0; k < n && k < 32; k++){ const c = v.getUint8(p+k); if(!c) break; s += String.fromCharCode(c); } return s; };
+    const ifd = t+u32(t+4); let exif = null, dt = null;
+    for(let i = 0, n = u16(ifd); i < n; i++){ const e = ifd+2+i*12; if(u16(e)===0x8769) exif = t+u32(e+8); if(u16(e)===0x0132) dt = str(e); }
+    if(exif) for(let i = 0, n = u16(exif); i < n; i++){ const e = exif+2+i*12; if(u16(e)===0x9003){ dt = str(e); break; } }
+    const m = dt && dt.match(/^(\d{4}):(\d\d):(\d\d)[ T](\d\d):(\d\d)/); return m && m[1] > '2000' ? m[1]+'-'+m[2]+'-'+m[3]+'T'+m[4]+':'+m[5] : null;
+  }catch(e){ return null; } }
 function tiffGps(v, t){
   const le = v.getUint16(t)===0x4949, u16 = o => v.getUint16(o, le), u32 = o => v.getUint32(o, le);
   const ifd = t+u32(t+4); let gps = null, dt = null;
@@ -5166,18 +5176,26 @@ async function locateScout(quiet){
   if(SC) renderScForm();
 }
 function scFieldChanged(){ SC.season = scSeason(SC.field, SC.date); SC.crop = scCrop(SC.field, SC.season); if(!scPhases(SC.crop.split(' / ')[0]).includes(SC.phase)) SC.phase = ''; }
+// фото з галереї: «🖼 з галереї · знято 26.11 14:05», старше доби від дня огляду — з ⚠
+function galNote(p, day){ if(!p.taken) return '🖼 з галереї · дата зйомки невідома';
+  const t = p.taken, old = day && (new Date(day+'T23:59') - new Date(t))/864e5 > 1;
+  return '🖼 з галереї · '+(old ? '⚠ ' : '')+'знято '+t.slice(8, 10)+'.'+t.slice(5, 7)+(t.slice(0, 4)!==String(new Date().getFullYear()) ? '.'+t.slice(2, 4) : '')+' '+t.slice(11, 16); }
 async function addPhotos(files, fromCamera, tag){
   for(const file of files){
     const ph = {k:SC.photos.length, at:isoNow(), status:'обробляю…', tag:tag || null}; SC.photos.push(ph); renderScForm();
     try{
-      const ex = await exifGps(file); let g = ex, src = ex ? 'exif' : null;
-      if(!g && (fromCamera || Date.now() - file.lastModified < 10*60e3)){ try{ g = posObj(await bestPos(6000, 25)); src = 'phone'; }catch(e){} }
-      if(!g && GPS_STRICT() && SC.gps){ g = {lat:SC.gps.lat, lon:SC.gps.lon, acc:SC.gps.acc}; src = 'scout'; }
+      const info = await exifInfo(file), ex = info.gps; let g = ex, src = ex ? 'exif' : null;
+      const strictGal = GPS_STRICT() && !fromCamera;          // керуючий, фото з галереї (власник 03.12): місце — лише з EXIF фото, дата зйомки — завжди
+      if(!fromCamera){ ph.gal = true; const lm = file.lastModified ? new Date(file.lastModified - new Date().getTimezoneOffset()*6e4).toISOString().slice(0, 16) : null; ph.taken = info.taken || lm; ph.takenSrc = info.taken ? 'exif' : 'file'; }
+      if(!g && !strictGal && (fromCamera || Date.now() - file.lastModified < 10*60e3)){ try{ g = posObj(await bestPos(6000, 25)); src = 'phone'; }catch(e){} }
+      if(!g && GPS_STRICT() && !strictGal && SC.gps){ g = {lat:SC.gps.lat, lon:SC.gps.lon, acc:SC.gps.acc}; src = 'scout'; }
+      if(!g && strictGal) src = 'gallery';
       const {blob, w, h} = await shrink(file);
       Object.assign(ph, {blob, w, h, bytes:blob.size, url:URL.createObjectURL(blob), lat:g ? g.lat : null, lon:g ? g.lon : null, acc:g ? g.acc : null, src});
       const r = g && fieldOfPoint(g); ph.field = r ? r.field : null; ph.inside = r ? r.inside : false; ph.m = r ? r.m : null;
       ph.status = !g ? '' : r && r.inside ? 'GPS: «'+r.field+'»' : r ? 'GPS: '+r.m+' м від «'+r.field+'»' : 'GPS є';
-      if(!SC.field && r && (r.inside || r.m <= 150)){ SC.field = r.field; SC.fieldAuto = true; scFieldChanged(); }
+      if(ph.gal) ph.status = galNote(ph, SC.date)+(g ? ' · '+ph.status : ' · без місця');
+      if(!SC.field && r && (r.inside || r.m <= 150) && !strictGal){ SC.field = r.field; SC.fieldAuto = true; scFieldChanged(); }
     }catch(e){ ph.status = e.message; ph.bad = true; }
     renderScForm();
   }
@@ -5264,7 +5282,7 @@ function scExtra(){   // «Додатково» — не обов'язково, 
     SC.dc.on ? densityCalcBox() : '',
     SC.dc.on ? densityCalcBox() : ''];
 }
-const GPS_STRICT = () => ROLE==='a';   // керуючому: огляд лише з GPS-точкою, поле — тільки за GPS, без галереї (контроль, власник 25.11)
+const GPS_STRICT = () => ROLE==='a';   // керуючому: огляд лише з GPS-точкою, поле — тільки за GPS (контроль, власник 25.11); галерея — з 03.12: місце лише з EXIF фото, дата зйомки на фото
 function nogpsBox(fieldSel){   // запасний режим: причина + поле вручну
   const why = SC.fbWhy || '';
   return el('div', {style:'display:grid;gap:6px;border-top:1px dashed currentColor;padding-top:8px;margin-top:4px'},
@@ -5320,7 +5338,7 @@ function renderScForm(){
       recOn ? el('button', {class:'btn sc-bigbtn rec', onclick:recStop}, '■', el('span', {}, 'Стоп ', el('b', {id:'sc-rec-t'}, '0:00')))
             : el('button', dis ? {class:'btn sc-bigbtn', disabled:''} : {class:'btn sc-bigbtn', onclick:recStart}, '🎙', el('span', {}, 'Надиктувати')),
       el('button', dis ? {class:'btn sc-bigbtn', disabled:''} : {class:'btn sc-bigbtn', onclick:vrecOpen}, '🎥', el('span', {}, 'Відео')),
-      strict ? '' : el('button', dis ? {class:'btn sc-bigbtn ghost', disabled:''} : {class:'btn sc-bigbtn ghost', onclick:() => gal.click()}, '🖼', el('span', {}, 'З галереї')), cam, gal),
+      el('button', dis ? {class:'btn sc-bigbtn ghost', disabled:''} : {class:'btn sc-bigbtn ghost', onclick:() => gal.click()}, '🖼', el('span', {}, 'З галереї')), cam, gal),
     dis ? el('div', {class:'note', style:'color:var(--bad)'}, wait ? 'Зачекайте кілька секунд — визначаю місце…' : strict ? (fbReady ? 'Оберіть причину й поле в червоній рамці вище' : 'Шукаю GPS…') : 'Спершу виберіть поле або ввімкніть GPS') :
       el('div', {class:'note'}, 'Говоріть, що бачите: стан, фаза, проблеми, що робити. Запис розшифрується в текст автоматично після відправки.'),
     voices.length ? el('div', {class:'sc-voices'}, voices) : '',
@@ -5352,7 +5370,7 @@ async function saveScout(){
     sow: (() => { const w = {}; SOW_F.forEach(([k]) => { const v = SC.sow[k]; if(v!=='' && v!=null && isFinite(+v)) w[k] = +v; }); return Object.keys(w).length ? w : null; })(),
     density_calc: SC.dc.on && dcCalc() ? {row:dcRow(), len:+SC.dc.len, counts:SC.dc.counts.filter(v => v!=='').map(Number)} : null,
     density: SC.density==='' ? null : +SC.density, forecast: SC.forecast==='' ? null : +SC.forecast, comment:SC.comment.trim(), gps:SC.gps ? {lat:SC.gps.lat, lon:SC.gps.lon, acc:SC.gps.acc, auto:SC.gps.auto || null, inside:!!SC.gps.inside, m:SC.gps.m ?? null} : null,
-    photos: photos.map((p, i) => ({k:i, path:'media/'+y+'/'+SC.id+'-'+(i+1)+'.jpg', lat:p.lat, lon:p.lon, acc:p.acc, src:p.src || 'manual', field:p.field || SC.field, at:p.at, w:p.w, h:p.h, bytes:p.bytes, ...(p.tag ? {tag:p.tag} : {})})),
+    photos: photos.map((p, i) => ({k:i, path:'media/'+y+'/'+SC.id+'-'+(i+1)+'.jpg', lat:p.lat, lon:p.lon, acc:p.acc, src:p.src || 'manual', field:p.field || SC.field, at:p.at, w:p.w, h:p.h, bytes:p.bytes, ...(p.tag ? {tag:p.tag} : {}), ...(p.gal ? {gal:true, taken:p.taken || null, taken_src:p.takenSrc || null} : {})})),
     voice: SC.voice.map((v, i) => ({k:np+i, path:'media/'+y+'/'+SC.id+'-v'+(i+1)+'.'+audExt(v.mime), mime:v.mime, dur:v.dur, at:v.at, bytes:v.blob.size, status:'pending', text:null}))};
   if(SC.task) doc.task = SC.task.id;
   if(SC.nogps) doc.nogps = {reason:SC.nogps.reason, at:SC.nogps.at, waited:SC.nogps.waited, late:!!SC.nogps.late, ...(SC.nogps.lateAt ? {lateAt:SC.nogps.lateAt} : {})};
@@ -5446,7 +5464,8 @@ function scoutBody(d){
   const np = d.photos.length, lu = i => d.pending && d.localUrls && d.localUrls[i] ? d.localUrls[i].url : null;
   const notes = {}; ((d.ai || {}).photo_notes || []).forEach(x => notes[x.n] = x.text); const used = new Set((d.ai || {}).used || []);
   const all = d.photos.map((p, i) => el('figure', {class:'sc-thw'}, lu(i) ? el('img', {class:'sc-th', src:lu(i), alt:'фото', onclick:() => openPhoto(lu(i))}) : photoImg(p.path),
-    np > 1 ? el('span', {class:'sc-n'+(used.has(i+1) ? ' used' : ''), title: used.has(i+1) ? 'AI розглянув у повній якості' : ''}, String(i+1)) : '', notes[i+1] ? el('figcaption', {}, notes[i+1]) : ''));
+    np > 1 ? el('span', {class:'sc-n'+(used.has(i+1) ? ' used' : ''), title: used.has(i+1) ? 'AI розглянув у повній якості' : ''}, String(i+1)) : '',
+    p.gal ? el('figcaption', {class:'note'}, galNote(p, d.date)+(p.lat==null ? ' · без місця' : '')) : '', notes[i+1] ? el('figcaption', {}, notes[i+1]) : ''));
   (d.videos || []).forEach((v, i) => all.unshift(el('figure', {class:'sc-thw'}, videoTile(v, d.pending && d.localV ? d.localV[i] : null))));
   const SHOW = 8, imgs = all.length > SHOW && !d._all ? [...all.slice(0, SHOW), el('button', {class:'btn small ghost sc-more-ph', onclick:ev => { d._all = true; const g = ev.target.closest('.sc-gal'); g.replaceChildren(...all); }}, 'Показати всі ('+all.length+')')] : all;
   const txt = [];
