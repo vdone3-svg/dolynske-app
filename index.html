@@ -1358,7 +1358,7 @@ function toast(t){ const x = toastEl(); x.textContent = t; x.style.opacity = 1; 
 const toSerial = s => Math.round(Date.parse(s+'T00:00:00Z')/864e5) + 25569;
 const isoOf = n => { const d = dt(n); return d.y+'-'+String(d.m).padStart(2,'0')+'-'+String(d.d).padStart(2,'0'); };
 let ROLE = 'b', TAB = 'day', REAL_ROLE = 'b';   // REAL_ROLE — роль входу; ROLE — що показуємо (власник може дивитись «як Каріна / як Вова»)
-const APP_VER = '03.12c';
+const APP_VER = '03.12d';
 const TABS = [['report','📋 Звіт дня'],['tasks','🎯 Завдання'],['day','День'],['plan','План'],['map','Карта'],['scout','Огляди'],['agro','Агрозвіт'],['history','Історія поля'],['overview','Огляд'],['fields','Поля'],['inputs','Гібриди і ресурси'],['fuel','Пальне'],['tech','Техніка'],['batt','🔋 АКБ'],['stock','Склад'],['journal','Журнал'],['settings','Довідники']];
 function pushRow(sheet, obj){ const s = RAW[sheet]; s.r.push(s.h.map(h => obj[h] ?? null)); }
 function recompute(){ const keep = YEAR; MODEL = compute(RAW); if(MODEL.years.includes(keep)) YEAR = keep; }
@@ -5759,7 +5759,7 @@ const tskDue = t => { if(!t.due) return ''; const d = Math.round((new Date(t.due
 const tskRoute = p => p ? el('a', {class:'btn small', target:'_blank', rel:'noopener', href:'https://www.google.com/maps/dir/?api=1&destination='+p.lat+','+p.lon}, '📍 Маршрут') : '';
 async function tskSave(t, patch, what){
   const {path, _sha, ...clean} = t; const doc = {...clean, ...patch, history:[...(t.history || []), {at:isoNow(), by:whoName(), what}]};
-  await putJSON(path || 'tasks/'+t.id+'.json', doc, 'Завдання: '+t.field+' — '+what);
+  await putJSON(path || 'tasks/'+t.id+'.json', doc, 'Завдання: '+(t.field || t.title)+' — '+what);
   TSK.list = null; await loadTasks(true); renderTabs(); if(TAB==='tasks') renderTasks();
 }
 function tskBranches(t){ const b = t.branches || []; if(!b.length) return '';
@@ -5771,8 +5771,80 @@ function tskHead(t){ const st = TSK_ST[t.status] || ['?', ''];
   return el('div', {class:'toolbar', style:'margin:0;gap:6px'}, el('b', {}, t.title),
     el('span', {class:'pill', style:'color:'+st[1]+';background:color-mix(in srgb,'+st[1]+' 15%,transparent)'}, st[0]),
     t.level==='crit' ? el('span', {class:'pill bad'}, 'терміново') : '', t.status==='open' ? tskDue(t) : ''); }
+// ======= ГОСПОДАРСЬКІ ЗАВДАННЯ (type:'work', власник 03.12): без поля й GPS; кожен пункт — галочка «Зроблено» + фото/відео/коментар як звіт.
+// progress[k] = {done, at, by, comment, media:[{kind:'photo', path} | {kind:'video', mime, bytes, parts:[{k, path}]}]}; усі пункти зроблено → status 'done' (push власнику).
+const isWork = t => t && t.type==='work';
+const WK = {up:{}};
+const wkP = (t, k) => ((t.progress || {})[k]) || {};
+const wkDoneN = t => (t.checklist || []).filter(c => wkP(t, c.k).done).length;
+async function wkSave(t, k, fn, what){
+  await loadTasks(true); const cur = TSK.list.find(x => x.id===t.id) || t;
+  const P = {...(cur.progress || {})}; P[k] = fn({...(P[k] || {})});
+  const all = (cur.checklist || []).length && (cur.checklist || []).every(c => (P[c.k] || {}).done);
+  const st = cur.status==='open' && all ? {status:'done', closed:isoNow()} : cur.status==='done' && !all ? {status:'open', closed:null} : {};
+  await tskSave(cur, {progress:P, ...st}, what);
+}
+async function wkMedia(t, k, files){
+  const y = isoNow().slice(0, 4), key = t.id+'|'+k;
+  try{
+    for(const f of files){
+      const base = 'media/'+y+'/task-'+t.id+'-'+k+'-'+Date.now().toString(36);
+      let item;
+      if(/^video\//.test(f.type)){
+        if(f.size > 200*1048576){ toast('Відео завелике ('+nf(f.size/1048576, 0)+' МБ) — зніміть коротше'); continue; }
+        const parts = [], ext = vExt(f.type || 'video/mp4');
+        for(let i = 0, o = 0; o < f.size; i++, o += VPART){ WK.up[key] = 'Відео: '+Math.round(o/f.size*100)+' % — не закривайте застосунок'; wkUpShow(key);
+          const p = base+'.'+ext+'.part'+(i+1); await putBin(p, f.slice(o, o+VPART), 'Завдання: відео'); parts.push({k:i+1, path:p}); }
+        item = {kind:'video', mime:f.type || 'video/mp4', bytes:f.size, parts, at:isoNow()};
+      } else {
+        WK.up[key] = 'Фото: відправляю…'; wkUpShow(key);
+        const {blob, w, h} = await shrink(f); const p = base+'.jpg'; await putBin(p, blob, 'Завдання: фото'); item = {kind:'photo', path:p, w, h, at:isoNow()};
+      }
+      WK.up[key] = 'Зберігаю…'; wkUpShow(key);
+      await wkSave(t, k, x => ({...x, media:[...(x.media || []), item]}), (item.kind==='video' ? 'відео' : 'фото')+' до пункту «'+tskItemName(t, k)+'»');
+    }
+    delete WK.up[key]; renderTasks();
+  }catch(e){ WK.up[key] = '⚠ Не відправлено: '+e.message+' — спробуйте ще раз (потрібен інтернет)'; wkUpShow(key); }
+}
+function wkUpShow(key){ const n = document.querySelector('[data-wkup="'+CSS.escape(key)+'"]'); if(n){ n.textContent = WK.up[key] || ''; n.hidden = !WK.up[key]; } }
+function wkMediaRow(m){ return el('div', {class:'sc-phs', style:'margin:4px 0'}, m.map(x => el('figure', {class:'sc-thw'}, x.kind==='video' ? videoTile(x) : photoImg(x.path)))); }
+function wkItem(t, c, i, canDo){
+  const P = wkP(t, c.k), key = t.id+'|'+c.k, m = P.media || [];
+  const inp = el('input', {type:'file', accept:'image/*,video/*', multiple:'', hidden:'', on:{change:ev => { const fs = [...ev.target.files]; ev.target.value = ''; if(fs.length) wkMedia(t, c.k, fs); }}});
+  const tick = canDo ? el('button', {class:'btn'+(P.done ? '' : ' primary'), style:'min-width:150px', onclick:async ev => { ev.target.disabled = true;
+      try{ await wkSave(t, c.k, x => P.done ? {...x, done:false, at:null} : {...x, done:true, at:isoNow(), by:whoName()}, (P.done ? 'знято позначку: «' : 'зроблено: «')+c.t+'»'); }catch(e){ toast('Не збережено: '+e.message); ev.target.disabled = false; } }},
+      P.done ? '↩ Зняти позначку' : '☐ Зроблено')
+    : el('b', {style:'color:'+(P.done ? 'var(--good)' : 'var(--muted)')}, P.done ? '✅' : '☐');
+  return el('div', {style:'border-top:1px solid var(--line);padding:8px 0'},
+    el('div', {style:'display:flex;gap:8px;align-items:flex-start'}, el('b', {}, (i+1)+'.'), el('div', {style:'flex:1;min-width:0'},
+      el('div', {style:P.done ? 'color:var(--good);font-weight:600' : 'font-weight:600'}, (P.done && canDo ? '✅ ' : '')+c.t),
+      c.how ? el('div', {class:'note'}, c.how) : '',
+      P.done && P.at ? el('div', {class:'note'}, 'зроблено '+P.at.slice(8, 10)+'.'+P.at.slice(5, 7)+' '+P.at.slice(11, 16)+(P.by && !canDo ? ' · '+P.by : '')) : '')),
+    m.length ? wkMediaRow(m) : '',
+    P.comment && !canDo ? el('div', {}, '✍ '+P.comment) : '',
+    el('div', WK.up[key] ? {class:'note', 'data-wkup':key, style:'color:var(--accent)'} : {class:'note', 'data-wkup':key, hidden:'', style:'color:var(--accent)'}, WK.up[key] || ''),
+    canDo ? el('div', {class:'toolbar', style:'margin:4px 0 0;gap:6px'}, tick,
+      el('button', {class:'btn', onclick:() => inp.click()}, '📎 Фото / відео'+(m.length ? ' ('+m.length+')' : '')), inp,
+      el('input', {placeholder:'коментар (не обов’язково)', value:P.comment || '', style:'flex:1;min-width:160px', on:{change:async ev => { const v = ev.target.value.trim();
+        try{ await wkSave(t, c.k, x => ({...x, comment:v}), 'коментар до «'+c.t+'»'); toast('Коментар збережено'); }catch(e){ toast('Не збережено: '+e.message); } }}})) : '');
+}
+function wkCard(t, who){
+  const n = (t.checklist || []).length, d = wkDoneN(t), canDo = who==='a' && t.status==='open';
+  const box = el('div', {class:'card', style:'border-left:3px solid '+(t.status==='done' ? 'var(--good)' : t.status==='draft' ? 'var(--warn)' : 'var(--accent)')}, tskHead(t),
+    el('div', {style:'margin:6px 0'}, el('b', {}, t.status==='draft' ? n+' пунктів' : 'Зроблено '+d+' з '+n), t.due ? el('span', {class:'note'}, ' · на '+t.due.slice(8, 10)+'.'+t.due.slice(5, 7)) : ''),
+    t.note ? el('div', {style:'margin:4px 0'}, '✍ '+(who==='a' ? 'Від власника: ' : '')+t.note) : '',
+    canDo ? el('div', {class:'note'}, 'Зробили пункт — натисніть «Зроблено». Фото чи відео як звіт — кнопкою «📎». Коли всі пункти позначені, власник отримає сповіщення.') : '',
+    ...(t.checklist || []).map((c, i) => wkItem(t, c, i, canDo)),
+    t.status==='done' ? el('div', {style:'color:var(--good);font-weight:600;margin-top:6px'}, '✅ Усе зроблено'+(t.closed ? ' · '+t.closed.slice(8, 10)+'.'+t.closed.slice(5, 7)+' '+t.closed.slice(11, 16) : '')) : '');
+  if(who==='o' && t.status==='draft') box.append(el('div', {class:'toolbar', style:'margin:6px 0 0'},
+    el('button', {class:'btn primary', onclick:async ev => { ev.target.disabled = true; try{ await tskSave(t, {status:'open', sent:isoNow()}, 'відправлено керуючому'); toast('Відправлено Вові'); }catch(e){ toast('Не відправлено: '+e.message); ev.target.disabled = false; } }}, '📤 Відправити Вові'),
+    el('button', {class:'btn', onclick:() => { TSK.edit[t.id] = {title:t.title, decision:t.decision || '', note:t.note || '', due:t.due, checklist:(t.checklist || []).map(c => ({...c}))}; renderTasks(); }}, 'Правити'),
+    el('button', {class:'btn ghost', onclick:async () => { if(!confirm('Скасувати це завдання?')) return; try{ await tskSave(t, {status:'rejected', closed:isoNow(), reason:'скасовано власником'}, 'скасовано власником'); }catch(e){ toast('Не збережено: '+e.message); } }}, 'Скасувати')));
+  return box;
+}
 // --- картка для агронома
 function tskCardA(t){
+  if(isWork(t)) return wkCard(t, 'a');
   const done = tskDoneItems(t), sc = tskScouts(t), n = (t.checklist || []).length;
   return el('div', {class:'card', style:'border-left:3px solid '+(t.level==='crit' ? 'var(--bad)' : 'var(--accent)')},
     tskHead(t),
@@ -5787,6 +5859,7 @@ function tskCardA(t){
 }
 // --- картка для власника
 function tskCardO(t){
+  if(isWork(t) && !TSK.edit[t.id]) return wkCard(t, 'o');
   const done = tskDoneItems(t), sc = tskScouts(t), E = TSK.edit[t.id];
   const box = el('div', {class:'card', style:'border-left:3px solid '+(t.level==='crit' ? 'var(--bad)' : t.status==='draft' ? 'var(--warn)' : 'var(--line)')}, tskHead(t));
   if(E){   // правка чернетки
@@ -5862,7 +5935,7 @@ async function renderTasks(){
   $('#tsk-src').textContent = '';
   if(ROLE==='a'){
     const op = by('open'), cl = L.filter(t => t.status==='done').slice(0, 10);
-    body.replaceChildren(hint, op.length ? el('div', {style:'display:grid;gap:10px'}, op.map(tskCardA)) : el('p', {}, '✅ Відкритих завдань немає.'),
+    body.replaceChildren(op.length && op.every(isWork) ? '' : hint, op.length ? el('div', {style:'display:grid;gap:10px'}, op.map(tskCardA)) : el('p', {}, '✅ Відкритих завдань немає.'),
       cl.length ? el('details', {style:'margin-top:10px'}, el('summary', {class:'note'}, 'Закриті ('+cl.length+')'), el('div', {style:'display:grid;gap:8px;margin-top:6px'}, cl.map(tskCardA))) : '');
     return;
   }

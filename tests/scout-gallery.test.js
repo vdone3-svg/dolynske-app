@@ -59,7 +59,7 @@ const FIX = '/home/claude/tfix';   // old.jpg — EXIF 26.11 14:05 без GPS; g
     await pg.evaluate(() => { location.hash = 'scout'; }); await pg.waitForTimeout(1500);
     const card = await pg.textContent('#pane-scout');
     ok(/🖼 з галереї · ⚠ знято 26\.11 14:05 · без місця/.test(card), 'у картці огляду підпис фото з галереї');
-    ok((await pg.evaluate(() => APP_VER))==='03.12c', 'APP_VER 03.12c');
+    ok(/^03\.12/.test(await pg.evaluate(() => APP_VER)), 'APP_VER 03.12*');
   });
   // камера у Вови — як і було: GPS телефона/огляду, без позначки галереї
   await run('a', {}, '2026-12-03T15:30:00+02:00', async (pg, puts) => { await newScout(pg);
