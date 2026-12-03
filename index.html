@@ -1358,7 +1358,7 @@ function toast(t){ const x = toastEl(); x.textContent = t; x.style.opacity = 1; 
 const toSerial = s => Math.round(Date.parse(s+'T00:00:00Z')/864e5) + 25569;
 const isoOf = n => { const d = dt(n); return d.y+'-'+String(d.m).padStart(2,'0')+'-'+String(d.d).padStart(2,'0'); };
 let ROLE = 'b', TAB = 'day', REAL_ROLE = 'b';   // REAL_ROLE — роль входу; ROLE — що показуємо (власник може дивитись «як Каріна / як Вова»)
-const APP_VER = '03.12e';
+const APP_VER = '03.12f';
 const TABS = [['report','📋 Звіт дня'],['tasks','🎯 Завдання'],['day','День'],['plan','План'],['map','Карта'],['scout','Огляди'],['agro','Агрозвіт'],['history','Історія поля'],['overview','Огляд'],['fields','Поля'],['inputs','Гібриди і ресурси'],['fuel','Пальне'],['tech','Техніка'],['batt','🔋 АКБ'],['stock','Склад'],['journal','Журнал'],['settings','Довідники']];
 function pushRow(sheet, obj){ const s = RAW[sheet]; s.r.push(s.h.map(h => obj[h] ?? null)); }
 function recompute(){ const keep = YEAR; MODEL = compute(RAW); if(MODEL.years.includes(keep)) YEAR = keep; }
@@ -5035,8 +5035,8 @@ async function flushScouts(){
         let doc = JSON.parse(JSON.stringify(it.doc)); scParts(doc).forEach(p => { delete p.done; delete p.k; delete p.vpart; delete p.wifi; });
         if(it.jsonDone){   // відео догрузилось: беремо свіжий огляд із сервера (там уже висновок Claude) і позначаємо — це запустить розбір відео
           const cur = await getJSON(it.path).catch(() => null); if(cur) doc = cur; doc.video_sent = isoNow(); }
-        await putJSON(it.path, doc, (it.jsonDone ? 'Відео до огляду: ' : 'Огляд: ')+doc.field+' '+doc.date+' ('+doc.author+', '+doc.by+')');
-        SCOUTS[it.path] = doc; PROG.sent += 4000;
+        await putJSON(it.path, doc, doc.kind==='report' ? 'Звіт керуючого '+doc.date+' ('+doc.by+')' : (it.jsonDone ? 'Відео до огляду: ' : 'Огляд: ')+doc.field+' '+doc.date+' ('+doc.author+', '+doc.by+')');
+        if(doc.kind==='report'){ RPT.list = null; if(TAB==='tasks') renderTasks(); } else SCOUTS[it.path] = doc; PROG.sent += 4000;
         if(wait){ it.jsonDone = true; it.wifiWait = true; delete it.err; await OUTBOX.put(it); continue; }
         await OUTBOX.del(it.id);
         it.urls && it.urls.forEach(u => IMGC[u.path] = u.url); VPOLL = true;
@@ -5054,7 +5054,7 @@ window.addEventListener('online', () => flushScouts());
 document.addEventListener('visibilitychange', () => { if(document.visibilityState==='visible' && OUTQ.length && navigator.onLine) flushScouts(); });   // повернувся в застосунок — докачуємо
 setInterval(() => { if(OUTQ.some(i => !i.wifiWait || wifiWindow()) && navigator.onLine) flushScouts(); }, 60000);
 function scQueueInfo(it){ const ps = scParts(it.doc), done = ps.filter(p => p.done).length;
-  return (it.doc.field || '?')+' '+String(it.doc.date||'').split('-').reverse().join('.')+' — файлів '+done+' з '+ps.length+(it.wifiWait ? ' · огляд відправлено, відео ('+nf(wifiBytes(it)/1048576, 0)+' МБ) чекає Wi-Fi' : '')+(it.err ? ' · помилка ('+(it.tries||1)+'×): '+it.err.slice(0, 90) : ''); }
+  return (it.doc.kind==='report' ? '💡 Звіт' : it.doc.field || '?')+' '+String(it.doc.date||'').split('-').reverse().join('.')+' — файлів '+done+' з '+ps.length+(it.wifiWait ? ' · огляд відправлено, відео ('+nf(wifiBytes(it)/1048576, 0)+' МБ) чекає Wi-Fi' : '')+(it.err ? ' · помилка ('+(it.tries||1)+'×): '+it.err.slice(0, 90) : ''); }
 function renderScQueue(){
   const wv = OUTQ.filter(i => i.wifiWait), main = OUTQ.filter(i => !i.wifiWait), n = main.length, err = main.filter(i => i.err).length;
   const mb = nf(d3.sum(wv, wifiBytes)/1048576, 0);
@@ -5238,7 +5238,8 @@ function videoTile(v, local){ const b = el('button', {class:'sc-vt-tile', title:
 const REC = {mr:null, chunks:[], t0:0, timer:null, stream:null};
 const recMime = () => ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg;codecs=opus'].find(m => window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) || '';
 const audExt = m => /mp4|aac|m4a/.test(m) ? 'm4a' : /ogg/.test(m) ? 'ogg' : 'webm';
-async function recStart(){
+async function recStart(onBlob){
+  REC.onBlob = typeof onBlob==='function' ? onBlob : null;
   if(!window.MediaRecorder || !navigator.mediaDevices){ toast('Цей браузер не записує звук — оновіть браузер'); return; }
   try{ REC.stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true, autoGainControl:true}}); }
   catch(e){ toast(e.name==='NotAllowedError' ? 'Дозвольте мікрофон для цього сайту' : 'Мікрофон недоступний: '+e.message); return; }
@@ -5246,10 +5247,12 @@ async function recStart(){
   REC.mr.ondataavailable = e => { if(e.data && e.data.size) REC.chunks.push(e.data); };
   REC.mr.onstop = () => { const type = (REC.mr && REC.mr.mimeType) || mime || 'audio/webm', blob = new Blob(REC.chunks, {type}), dur = Math.round((Date.now()-REC.t0)/1000);
     REC.stream.getTracks().forEach(t => t.stop()); clearInterval(REC.timer); REC.mr = null;
-    if(SC && blob.size > 800) SC.voice.push({blob, url:URL.createObjectURL(blob), dur, mime:type, at:isoNow()}); renderScForm(); };
+    const cb = REC.onBlob; REC.onBlob = null; const v = {blob, url:URL.createObjectURL(blob), dur, mime:type, at:isoNow()};
+    if(cb){ if(blob.size > 800) cb(v); else cb(null); return; }
+    if(SC && blob.size > 800) SC.voice.push(v); renderScForm(); };
   REC.mr.start(1000); REC.t0 = Date.now();
-  REC.timer = setInterval(() => { const sec = Math.round((Date.now()-REC.t0)/1000), e = $('#sc-rec-t'); if(e) e.textContent = Math.floor(sec/60)+':'+String(sec%60).padStart(2, '0'); if(sec >= 300) recStop(); }, 500);
-  renderScForm();
+  REC.timer = setInterval(() => { const sec = Math.round((Date.now()-REC.t0)/1000); ['#sc-rec-t', '#iv-rec-t'].forEach(q => { const e = $(q); if(e) e.textContent = Math.floor(sec/60)+':'+String(sec%60).padStart(2, '0'); }); if(sec >= 300) recStop(); }, 500);
+  if(REC.onBlob) renderTasks(); else renderScForm();
 }
 function recStop(){ if(REC.mr && REC.mr.state!=='inactive') REC.mr.stop(); }
 const mmss = s => Math.floor(s/60)+':'+String(Math.round(s)%60).padStart(2, '0');
@@ -5489,7 +5492,7 @@ setInterval(pollVoice, 60000);
 
 // --- список оглядів
 function allScouts(){ const sent = Object.entries(SCOUTS).map(([path, d]) => ({...d, path, pending:false}));
-  const pend = OUTQ.map(it => ({...it.doc, path:it.path, pending:true, localUrls:it.urls, localV:it.vurls}));
+  const pend = OUTQ.filter(it => it.doc.kind!=='report').map(it => ({...it.doc, path:it.path, pending:true, localUrls:it.urls, localV:it.vurls}));
   const ids = new Set(sent.map(d => d.id)); return [...sent, ...pend.filter(d => !ids.has(d.id))].sort((a, b) => (b.at || '').localeCompare(a.at || '')); }
 function scoutCard(d){
   const st = SC_STATE.find(s => s[0]===d.state);
@@ -5750,7 +5753,7 @@ async function loadTasks(force){
   if(!TSK.cat) try{ TSK.cat = await getJSON('ref/task_catalog.json'); }catch(e){}
   TSK.at = Date.now(); return TSK.list;
 }
-function tskBadge(){ const hc = ROLE==='o' ? hcDays().filter(x => x.st.items.some(it => it.st==='none' || it.st==='stale')).length : 0; if(!TSK.list) return hc; return hc + TSK.list.filter(t => ROLE==='o' ? t.status==='draft' : ROLE==='a' ? t.status==='open' : false).length; }
+function tskBadge(){ const hc = ROLE==='o' ? hcDays().filter(x => x.st.items.some(it => it.st==='none' || it.st==='stale')).length : 0; if(!TSK.list) return hc + (ROLE==='o' ? ivUnread() : 0); return hc + (ROLE==='o' ? ivUnread() : 0) + TSK.list.filter(t => ROLE==='o' ? t.status==='draft' : ROLE==='a' ? t.status==='open' : false).length; }
 const tskItemName = (task, k) => ((task.checklist || []).find(c => c.k===k) || {}).t || k;
 const tskScouts = t => (typeof allScouts==='function' ? allScouts() : []).filter(d => d.task===t.id);
 function tskDoneItems(t){ const s = new Set(); tskScouts(t).forEach(d => (d.photos || []).forEach(p => p.tag && s.add(p.tag))); return s; }
@@ -5841,6 +5844,92 @@ function wkCard(t, who){
     el('button', {class:'btn', onclick:() => { TSK.edit[t.id] = {title:t.title, decision:t.decision || '', note:t.note || '', due:t.due, checklist:(t.checklist || []).map(c => ({...c}))}; renderTasks(); }}, 'Правити'),
     el('button', {class:'btn ghost', onclick:async () => { if(!confirm('Скасувати це завдання?')) return; try{ await tskSave(t, {status:'rejected', closed:isoNow(), reason:'скасовано власником'}, 'скасовано власником'); }catch(e){ toast('Не збережено: '+e.message); } }}, 'Скасувати')));
   return box;
+}
+// ======= 💡 ЗВІТИ КЕРУЮЧОГО З ВЛАСНОЇ ІНІЦІАТИВИ (власник 03.12): що зробив додатково / що сталося за день.
+// Голос → текст Whisper (transcribe.yml), фото/відео; reports/РРРР/<id>.json, відправка — через чергу оглядів (OUTBOX, без зв'язку теж).
+// Власнику: push на кожен звіт, «👍 Прийнято» + коментар (push Вові), «Зробити завданням» (форма «🧰 Завдання Вові» з текстом звіту), розділ у звіті дня.
+const RPT = {list:null, at:0, form:null};
+async function loadReports(force){
+  if(RPT.list && !force && Date.now() - RPT.at < 60e3) return RPT.list;
+  const y = +isoToday().slice(0, 4), dirs = ['reports/'+y, ...(+isoToday().slice(5, 7) <= 2 ? ['reports/'+(y-1)] : [])];
+  const files = (await Promise.all(dirs.map(d => listDir(d).catch(() => [])))).flat().filter(f => f.name.endsWith('.json'));
+  const old = Object.fromEntries((RPT.list || []).map(r => [r.path, r]));
+  RPT.list = (await Promise.all(files.map(async f => { const o = old[f.path]; if(o && o._sha===f.sha) return o;
+    try{ const d = await getJSON(f.path); return d ? {...d, path:f.path, _sha:f.sha} : null; }catch(e){ return null; } }))).filter(Boolean).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  RPT.at = Date.now(); return RPT.list;
+}
+const ivText = r => [r.text, ...(r.voice || []).map(v => v.text), ...(r.videos || []).map(v => v.text)].filter(Boolean).join(' ').trim();
+const ivUnread = () => (RPT.list || []).filter(r => !r.reply).length;
+function ivForm(){
+  const F = RPT.form;
+  if(!F) return el('button', {class:'btn primary', onclick:() => { RPT.form = {text:'', photos:[], voice:[], videos:[]}; renderTasks(); }}, '💡 Мій звіт');
+  const inp = el('input', {type:'file', accept:'image/*,video/*', multiple:'', hidden:'', on:{change:async ev => { const fs = [...ev.target.files]; ev.target.value = '';
+    for(const f of fs){ if(/^video\//.test(f.type)) F.videos.push({blob:f, url:URL.createObjectURL(f), mime:f.type || 'video/mp4', dur:0, at:isoNow()});
+      else try{ const {blob, w, h} = await shrink(f); F.photos.push({blob, url:URL.createObjectURL(blob), w, h, at:isoNow()}); }catch(e){ toast(e.message); } }
+    renderTasks(); }}});
+  const rec = !!REC.mr;
+  return el('div', {class:'card', style:'border-left:3px solid var(--accent)'}, el('b', {}, '💡 Мій звіт — що зробив, що сталося'),
+    el('div', {class:'note', style:'margin:4px 0'}, 'Надиктуйте своїми словами — текст розбереться сам за кілька хвилин після відправки. Можна додати фото чи відео.'),
+    el('div', {class:'toolbar', style:'margin:6px 0;gap:6px'},
+      rec ? el('button', {class:'btn primary rec', onclick:recStop}, '■ Стоп ', el('b', {id:'iv-rec-t'}, '0:00'))
+          : el('button', {class:'btn primary', onclick:() => recStart(v => { if(v && RPT.form) RPT.form.voice.push(v); renderTasks(); })}, '🎙 Надиктувати'),
+      el('button', {class:'btn', onclick:() => inp.click()}, '📎 Фото / відео'), inp),
+    F.voice.length ? el('div', {}, F.voice.map((v, i) => el('div', {class:'sc-voice'}, el('span', {}, '🎙 '+mmss(v.dur)), el('audio', {controls:'', preload:'metadata', src:v.url}),
+      el('button', {class:'btn small ghost', onclick:() => { F.voice.splice(i, 1); renderTasks(); }}, '✕')))) : '',
+    F.photos.length || F.videos.length ? el('div', {class:'sc-phs'}, [...F.photos.map((p, i) => el('figure', {class:'sc-ph'}, el('img', {src:p.url, alt:'фото'}), el('button', {class:'btn small ghost', onclick:() => { F.photos.splice(i, 1); renderTasks(); }}, '✕'))),
+      ...F.videos.map((v, i) => el('figure', {class:'sc-ph'}, el('video', {src:v.url, playsinline:'', preload:'metadata', class:'sc-vprev'}), el('figcaption', {}, '🎥 '+nf(v.blob.size/1048576, 1)+' МБ'), el('button', {class:'btn small ghost', onclick:() => { F.videos.splice(i, 1); renderTasks(); }}, '✕')))]) : '',
+    el('textarea', {rows:2, placeholder:'або напишіть текстом (не обов’язково)', style:'width:100%', on:{input:ev => F.text = ev.target.value}}, F.text),
+    el('div', {class:'toolbar', style:'margin:6px 0 0;gap:6px'}, el('button', rec ? {class:'btn primary', disabled:''} : {class:'btn primary', onclick:ivSave}, 'Відправити звіт'),
+      el('button', {class:'btn ghost', onclick:() => { if((F.voice.length || F.photos.length || F.videos.length || F.text.trim()) && !confirm('Скасувати звіт?')) return; recStop(); RPT.form = null; renderTasks(); }}, 'Скасувати')));
+}
+async function ivSave(){
+  const F = RPT.form; if(!F) return;
+  if(!F.text.trim() && !F.voice.length && !F.photos.length && !F.videos.length){ toast('Порожній звіт: надиктуйте, напишіть або додайте фото'); return; }
+  const now = isoNow(), y = now.slice(0, 4), id = 'r-'+now.slice(0, 19).replace(/[-:T]/g, '')+'-'+Math.random().toString(36).slice(2, 6), blobs = [];
+  const photos = F.photos.map((p, i) => { blobs.push(p.blob); return {k:blobs.length-1, path:'media/'+y+'/'+id+'-'+(i+1)+'.jpg', w:p.w, h:p.h, at:p.at, bytes:p.blob.size}; });
+  const voice = F.voice.map((v, i) => { blobs.push(v.blob); return {k:blobs.length-1, path:'media/'+y+'/'+id+'-v'+(i+1)+'.'+audExt(v.mime), mime:v.mime, dur:v.dur, at:v.at, bytes:v.blob.size, status:'pending', text:null}; });
+  const videos = F.videos.map((v, i) => { const parts = []; for(let o = 0, n = 1; o < v.blob.size; o += VPART, n++){ parts.push({k:blobs.length, vpart:true, wifi:true, path:'media/'+y+'/'+id+'-video'+(i+1)+'.'+vExt(v.mime)+'.part'+n}); blobs.push(v.blob.slice(o, o+VPART)); }
+    return {mime:v.mime, dur:v.dur, at:v.at, bytes:v.blob.size, parts, status:'pending', text:null}; });
+  const doc = {kind:'report', v:1, id, date:isoToday(), at:now, by:whoName(), author:whoName(), field:null, text:F.text.trim(), photos, voice, videos};
+  const item = {id, path:'reports/'+y+'/'+id+'.json', doc, blobs, urls:[...photos.map((p, i) => ({path:p.path, url:F.photos[i].url})), ...voice.map((v, i) => ({path:v.path, url:F.voice[i].url}))], vurls:F.videos.map(v => v.url)};
+  try{ await OUTBOX.put(item); }catch(e){ toast('Не вдалось зберегти на телефоні: '+e.message); return; }
+  item.urls.forEach(u => IMGC[u.path] = u.url);
+  RPT.form = null; OUTQ = await OUTBOX.all().catch(() => [item]); renderScQueue(); renderTasks();
+  toast(navigator.onLine ? 'Звіт збережено, відправляю…' : 'Звіт збережено на телефоні — відправиться, щойно з’явиться зв’язок');
+  flushScouts();
+}
+function ivCard(r, pending){
+  const own = ROLE==='o', t = ivText(r), lu = p => pending && r.localUrls ? (r.localUrls.find(u => u.path===p) || {}).url : null;
+  const vt = [...(r.voice || []), ...(r.videos || [])].some(v => v.status!=='done' && v.status!=='error');
+  const media = [...(r.videos || []).map((v, i) => el('figure', {class:'sc-thw'}, videoTile(v, pending && r.localV ? r.localV[i] : null))),
+    ...(r.photos || []).map(p => el('figure', {class:'sc-thw'}, lu(p.path) ? el('img', {class:'sc-th', src:lu(p.path), alt:'фото', onclick:() => openPhoto(lu(p.path))}) : photoImg(p.path)))];
+  const box = el('div', {class:'card', style:'border-left:3px solid '+(r.reply ? 'var(--good)' : 'var(--accent)')},
+    el('div', {class:'toolbar', style:'margin:0;gap:6px'}, el('b', {}, '💡 '+(own ? (r.author || 'Керуючий')+' · ' : '')+String(r.at || '').slice(8, 10)+'.'+String(r.at || '').slice(5, 7)+' '+String(r.at || '').slice(11, 16)),
+      pending ? el('span', {class:'pill'}, '⏳ відправляється') : r.reply ? el('span', {class:'pill', style:'color:var(--good)'}, '👍 прийнято') : own ? el('span', {class:'pill bad'}, 'нове') : ''),
+    t ? el('p', {style:'margin:6px 0;line-height:1.45'}, t) : '',
+    vt ? el('div', {class:'note'}, pending ? '🎙 Голос розшифрується після відправки' : '🎙 Розшифровую голос… (зазвичай 2–5 хв)') : '',
+    (r.voice || []).length ? el('div', {}, (r.voice || []).map(v => playBtn(v, lu(v.path)))) : '',
+    media.length ? el('div', {class:'sc-gal', style:'margin:4px 0'}, media) : '',
+    r.reply ? el('div', {style:'margin-top:4px'}, '👍 '+(r.reply.by || 'Власник')+(r.reply.text ? ': '+r.reply.text : ''), el('span', {class:'note'}, ' · '+String(r.reply.at || '').slice(8, 10)+'.'+String(r.reply.at || '').slice(5, 7)+' '+String(r.reply.at || '').slice(11, 16))) : '');
+  if(own && !pending){
+    const com = el('input', {placeholder:'коментар Вові (не обов’язково)', style:'flex:1;min-width:160px'});
+    box.append(el('div', {class:'toolbar', style:'margin:6px 0 0;gap:6px'}, r.reply ? '' : com,
+      r.reply ? '' : el('button', {class:'btn primary', onclick:async ev => { ev.target.disabled = true;
+        try{ const {path, _sha, ...clean} = r; await putJSON(r.path, {...clean, reply:{at:isoNow(), by:ownerName(), text:com.value.trim(), ok:true}}, 'Звіт керуючого: прийнято'); RPT.list = null; renderTasks(); renderTabs(); toast('Вова отримає відповідь'); }
+        catch(e){ toast('Не збережено: '+e.message); ev.target.disabled = false; } }}, '👍 Прийнято'),
+      el('button', {class:'btn', onclick:() => { const d = addDays(isoToday(), 1); Object.assign(WKF, {open:true, title:'За звітом Вови '+dmy(String(r.at).slice(0, 10)), due:d, note:'', text:t ? t.split(/(?<=[.!?])\s+/).join('\n') : ''});
+        wkTemplates().catch(() => {}); renderTasks(); window.scrollTo({top:0, behavior:'smooth'}); toast('Відредагуйте пункти й відправте'); }}, '🧰 Зробити завданням')));
+  }
+  return box;
+}
+function ivSection(){
+  const own = ROLE==='o', L = RPT.list || [], pend = (OUTQ || []).filter(it => it.doc.kind==='report').map(it => ({...it.doc, localUrls:it.urls, localV:it.vurls}));
+  if(own){ if(!L.length) return ''; const fresh = L.filter(r => !r.reply), seen = L.filter(r => r.reply).slice(0, 15);
+    return el('details', fresh.length ? {open:''} : {}, el('summary', {}, el('b', {}, '💡 Від Вови'+(fresh.length ? ' — нових '+fresh.length : '')+' ('+L.length+')')),
+      el('div', {style:'display:grid;gap:10px;margin-top:6px'}, fresh.map(r => ivCard(r)), seen.length ? el('details', {}, el('summary', {class:'note'}, 'Прийняті ('+seen.length+')'), el('div', {style:'display:grid;gap:8px;margin-top:6px'}, seen.map(r => ivCard(r)))) : '')); }
+  const mine = L.slice(0, 10);
+  return el('div', {style:'display:grid;gap:8px;margin-bottom:10px'}, ivForm(), ...pend.map(r => ivCard(r, true)),
+    mine.length ? el('details', {}, el('summary', {class:'note'}, 'Мої звіти ('+mine.length+(mine.some(r => r.reply) ? ', з відповіддю '+mine.filter(r => r.reply).length : '')+')'), el('div', {style:'display:grid;gap:8px;margin-top:6px'}, mine.map(r => ivCard(r)))) : '');
 }
 // --- форма власника «🧰 Завдання Вові» (03.12): назва, дата, пункти рядками (можна надиктувати клавіатурою iPhone), шаблони ref/work_templates.json
 const WKF = {open:false, title:'', due:'', note:'', text:'', tpl:null};
@@ -5962,18 +6051,19 @@ async function renderTasks(){
   renderHaConf();
   if(!TSK.list) body.replaceChildren(el('p', {class:'note'}, 'Завантажую завдання…'));
   try{ await loadTasks(); if(typeof ensureGeo==='function') ensureGeo().catch(() => {}); }catch(e){ body.replaceChildren(el('p', {class:'note'}, 'Не вдалося завантажити: '+e.message)); return; }
+  await loadReports().catch(() => {});
   const L = [...TSK.list].sort((a, b) => (a.level==='crit' ? 0 : 1) - (b.level==='crit' ? 0 : 1) || (a.due || '').localeCompare(b.due || ''));
   const by = s => L.filter(t => t.status===s), hint = el('div', {class:'note', style:'margin-bottom:8px'},
     'Завдання з’являються лише тоді, коли від поїздки залежить конкретне рішення по полю (мороз із втратами, кірка 10+ днів, вимокання, падіння NDVI/NDRE у вегетацію). Сніг чи підмерзання без втрат завдань не дають.');
   $('#tsk-src').textContent = '';
   if(ROLE==='a'){
     const op = by('open'), cl = L.filter(t => t.status==='done').slice(0, 10);
-    body.replaceChildren(op.length && op.every(isWork) ? '' : hint, op.length ? el('div', {style:'display:grid;gap:10px'}, op.map(tskCardA)) : el('p', {}, '✅ Відкритих завдань немає.'),
+    body.replaceChildren(ivSection(), op.length && op.every(isWork) ? '' : hint, op.length ? el('div', {style:'display:grid;gap:10px'}, op.map(tskCardA)) : el('p', {}, '✅ Відкритих завдань немає.'),
       cl.length ? el('details', {style:'margin-top:10px'}, el('summary', {class:'note'}, 'Закриті ('+cl.length+')'), el('div', {style:'display:grid;gap:8px;margin-top:6px'}, cl.map(tskCardA))) : '');
     return;
   }
   const sec = (title, arr, open) => arr.length ? el('details', open ? {open:''} : {}, el('summary', {}, el('b', {}, title+' ('+arr.length+')')), el('div', {style:'display:grid;gap:10px;margin-top:6px'}, arr.map(tskCardO))) : '';
-  body.replaceChildren(el('div', {style:'margin-bottom:8px'}, wkNewForm()), hint, tskNewForm(),
+  body.replaceChildren(el('div', {style:'margin-bottom:8px'}, wkNewForm()), ivSection(), hint, tskNewForm(),
     by('draft').length || by('open').length ? '' : el('p', {}, '✅ Чернеток і відкритих завдань немає.'),
     sec('📝 Чернетки — відправити агроному?', by('draft'), true), sec('🚜 У роботі', by('open'), true),
     sec('Закриті', by('done').slice(0, 20), false), sec('Відхилені', by('rejected').slice(0, 20), false));

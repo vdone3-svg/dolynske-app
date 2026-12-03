@@ -51,7 +51,7 @@ const TASK = JSON.parse(fs.readFileSync('/home/claude/wk/task.json', 'utf8'));
   await run('a', {[P]:OPEN}, '2026-12-05T10:00:00+02:00', async (pg, puts) => {
     await pg.evaluate(() => { location.hash = 'tasks'; }); await pg.waitForTimeout(2500);
     let t = await pg.textContent('#tsk-body');
-    ok(/Зроблено 0 з 7/.test(t) && (await pg.$$('#tsk-body button.primary')).length===7, 'Вова: 7 пунктів, у кожного «☐ Зроблено»');
+    ok(/Зроблено 0 з 7/.test(t) && (await pg.$$('#tsk-body button:has-text("☐ Зроблено")')).length===7, 'Вова: 7 пунктів, у кожного «☐ Зроблено»');
     ok(!/Завдання з’являються лише тоді/.test(t), 'без підказки про польові завдання');
     const ins = await pg.$$('#tsk-body input[type=file]');
     await ins[0].setInputFiles(['/home/claude/tfix/plain.jpg']); await pg.waitForTimeout(3000);
@@ -63,7 +63,7 @@ const TASK = JSON.parse(fs.readFileSync('/home/claude/wk/task.json', 'utf8'));
     ok(v.kind==='video' && v.parts.length===2, 'відео 4 МБ → 2 частини, записано в progress.akb');
     await pg.fill('#tsk-body input[placeholder^="коментар"]', 'миші — 12 таблеток'); await pg.press('#tsk-body input[placeholder^="коментар"]', 'Tab'); await pg.waitForTimeout(2500);
     ok(((last(puts).progress || {}).roof || {}).comment==='миші — 12 таблеток', 'коментар збережено');
-    for(let i = 0; i < 7; i++){ const b = await pg.$('#tsk-body button.primary'); await b.click(); await pg.waitForTimeout(1800); }
+    for(let i = 0; i < 7; i++){ const b = await pg.$('#tsk-body button:has-text("☐ Зроблено")'); await b.click(); await pg.waitForTimeout(1800); }
     const d = last(puts);
     ok(d.status==='done' && d.closed && Object.values(d.progress).filter(x => x.done).length===7, 'усі 7 позначено → status done');
     ok(d.progress.roof.by && /Зінько|Керуючий|Вова/.test(d.progress.roof.by), 'позначено ким: '+d.progress.roof.by);
