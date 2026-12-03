@@ -1358,7 +1358,7 @@ function toast(t){ const x = toastEl(); x.textContent = t; x.style.opacity = 1; 
 const toSerial = s => Math.round(Date.parse(s+'T00:00:00Z')/864e5) + 25569;
 const isoOf = n => { const d = dt(n); return d.y+'-'+String(d.m).padStart(2,'0')+'-'+String(d.d).padStart(2,'0'); };
 let ROLE = 'b', TAB = 'day', REAL_ROLE = 'b';   // REAL_ROLE — роль входу; ROLE — що показуємо (власник може дивитись «як Каріна / як Вова»)
-const APP_VER = '26.11f';
+const APP_VER = '03.12a';
 const TABS = [['report','📋 Звіт дня'],['tasks','🎯 Завдання'],['day','День'],['plan','План'],['map','Карта'],['scout','Огляди'],['agro','Агрозвіт'],['history','Історія поля'],['overview','Огляд'],['fields','Поля'],['inputs','Гібриди і ресурси'],['fuel','Пальне'],['tech','Техніка'],['batt','🔋 АКБ'],['stock','Склад'],['journal','Журнал'],['settings','Довідники']];
 function pushRow(sheet, obj){ const s = RAW[sheet]; s.r.push(s.h.map(h => obj[h] ?? null)); }
 function recompute(){ const keep = YEAR; MODEL = compute(RAW); if(MODEL.years.includes(keep)) YEAR = keep; }
@@ -4050,6 +4050,7 @@ function plowBlock(n){
     +(f.winter ? ' · озимина '+nf(f.winter, 0) : '')+(f.unharv ? ' · не зібрано '+nf(f.unharv, 0) : '')+(f.plowed ? ' · зорано '+nf(f.plowed, 0)+(f.last_plow ? ' (до '+dm(f.last_plow)+')' : '') : '')));
   const fut = (plowDays(n) || P.days).filter(o => o.d >= t0), T = f.terrain;
   if(T) box.append(el('div', {class:'note'}, '⛰ '+(T.relief || '')+(T.slope_mean!=null ? ' · сер. ухил '+nf(T.slope_mean, 1)+' %' : '')+(T.gt5 ? ', понад 5 % — '+T.gt5+' % площі' : '')+(T.wet >= 12 ? ' · пониження '+T.wet+' %' : '')+' → орати лише при ≤ '+f.thr+' % НВ'+(f.thr < 95 ? ' (рівне поле — 95 %)' : '')));
+  if(T && T.warn && T.warn.length) box.append(el('div', {class:'note', style:'color:#8a5a00'}, '⚠ '+T.warn.join('; ')+'. Поріг через це не знижуємо — рішення на місці.'));
   box.append(el('div', {style:'display:flex;gap:2px;flex-wrap:wrap;margin:4px 0'}, fut.map(o => el('span', {title:dm(o.d)+' — '+o.st+': '+o.why.join('; ')+(o.r!=null ? ' · '+o.r+'% НВ' : '')+(o.ts!=null ? ' · t ґрунту '+o.ts+'°' : '')+' · '+o.src,
     style:'width:26px;text-align:center;border-radius:4px;padding:2px 0;font-size:11px;color:#fff;background:'+PLOWCOL[o.st]+(o.src==='ERA5-Land' ? '' : ';opacity:.85')}, o.d.slice(8,10)))));
   const t = fut[0];
