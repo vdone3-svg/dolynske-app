@@ -1358,7 +1358,7 @@ function toast(t){ const x = toastEl(); x.textContent = t; x.style.opacity = 1; 
 const toSerial = s => Math.round(Date.parse(s+'T00:00:00Z')/864e5) + 25569;
 const isoOf = n => { const d = dt(n); return d.y+'-'+String(d.m).padStart(2,'0')+'-'+String(d.d).padStart(2,'0'); };
 let ROLE = 'b', TAB = 'day', REAL_ROLE = 'b';   // REAL_ROLE — роль входу; ROLE — що показуємо (власник може дивитись «як Каріна / як Вова»)
-const APP_VER = '03.12f';
+const APP_VER = '03.12g';
 const TABS = [['report','📋 Звіт дня'],['tasks','🎯 Завдання'],['day','День'],['plan','План'],['map','Карта'],['scout','Огляди'],['agro','Агрозвіт'],['history','Історія поля'],['overview','Огляд'],['fields','Поля'],['inputs','Гібриди і ресурси'],['fuel','Пальне'],['tech','Техніка'],['batt','🔋 АКБ'],['stock','Склад'],['journal','Журнал'],['settings','Довідники']];
 function pushRow(sheet, obj){ const s = RAW[sheet]; s.r.push(s.h.map(h => obj[h] ?? null)); }
 function recompute(){ const keep = YEAR; MODEL = compute(RAW); if(MODEL.years.includes(keep)) YEAR = keep; }
@@ -4966,6 +4966,17 @@ function bestPos(ms=12000, good=20){ return new Promise((ok, no) => {
 const posObj = p => p ? {lat:+p.coords.latitude.toFixed(6), lon:+p.coords.longitude.toFixed(6), acc:Math.round(p.coords.accuracy)} : null;
 function fieldOfPoint(g){ if(!g) return null; const r = fieldAt(g.lat, g.lon); if(!r) return null; return {field:fieldsOf(r.f)[0], inside:r.inside, m:Math.round(r.m)}; }
 
+// --- підпис до фото/відео (власник 03.12): яка техніка (з довідника, напр. для мотогодин) + коментар. Зберігається в самому описі медіа: machine, caption
+function capBox(o, onChange){
+  const fire = () => { if(onChange) onChange(o); };
+  return el('div', {style:'display:grid;gap:3px'},
+    el('input', {list:'dl-mach', placeholder:'🚜 техніка', value:o.machine || '', style:'width:100%;font-size:13px;padding:3px 6px', on:{change:ev => { o.machine = ev.target.value.trim() || null; fire(); }}}),
+    el('input', {placeholder:'✍ підпис', value:o.caption || '', style:'width:100%;font-size:13px;padding:3px 6px', on:{change:ev => { o.caption = ev.target.value.trim() || null; fire(); }}}));
+}
+const capTxt = o => [o && o.machine ? '🚜 '+o.machine : '', o && o.caption ? o.caption : ''].filter(Boolean).join(' · ');
+const capLine = o => capTxt(o) ? el('figcaption', {style:'color:var(--ink, inherit);font-size:12px'}, capTxt(o)) : '';
+const capOf = o => ({...(o.machine ? {machine:o.machine} : {}), ...(o.caption ? {caption:o.caption} : {})});
+
 // --- EXIF: координати з фото (галерея). iPhone інколи їх вирізає — тоді беремо телефон або питаємо поле
 async function exifGps(file){ return (await exifInfo(file)).gps; }
 // EXIF: {gps, taken} — taken: дата зйомки 'YYYY-MM-DDTHH:MM' (DateTimeOriginal, інакше DateTime)
@@ -5326,6 +5337,7 @@ function renderScForm(){
   const auto = SC.field ? el('div', {class:'note'}, 'Урожай '+SC.season+(SC.crop ? ' · '+SC.crop : '')+hybNote+' — з даних господарства') : '';
   const thumbs = SC.photos.map(ph => el('figure', {class:'sc-ph'+(ph.bad ? ' bad' : '')}, ph.url ? el('img', {src:ph.url, alt:'фото'}) : el('div', {class:'sc-ph-wait'}, '…'),
     el('figcaption', {}, (ph.tag && SC.task ? '🎯 '+tskItemName(SC.task, ph.tag)+' · ' : '')+(ph.status || (ph.blob ? (SC.field ? 'без GPS-точки → «'+SC.field+'»' : 'без GPS-точки') : ''))),
+    ph.blob ? capBox(ph) : '',
     el('button', {class:'btn small ghost', 'aria-label':'прибрати фото', onclick:() => { SC.photos = SC.photos.filter(x => x!==ph); renderScForm(); }}, '✕')));
   const voices = SC.voice.map(v => el('div', {class:'sc-voice'}, el('span', {}, '🎙 '+mmss(v.dur)), el('audio', {controls:'', preload:'metadata', src:v.url}),
     el('button', {class:'btn small ghost', 'aria-label':'видалити запис', onclick:() => { SC.voice = SC.voice.filter(x => x!==v); renderScForm(); }}, '✕')));
@@ -5346,7 +5358,7 @@ function renderScForm(){
       el('div', {class:'note'}, 'Говоріть, що бачите: стан, фаза, проблеми, що робити. Запис розшифрується в текст автоматично після відправки.'),
     voices.length ? el('div', {class:'sc-voices'}, voices) : '',
     SC.videos.length ? el('div', {class:'sc-phs'}, SC.videos.map(v => el('figure', {class:'sc-ph'}, el('video', {src:v.url, controls:'', playsinline:'', preload:'metadata', class:'sc-vprev'}),
-      el('figcaption', {}, '🎥 '+mmss(v.dur)+' · '+nf(v.blob.size/1048576, 1)+' МБ · '+(v.field ? 'GPS: «'+v.field+'»' : SC.field ? 'поле «'+SC.field+'»' : 'без поля')),
+      el('figcaption', {}, '🎥 '+mmss(v.dur)+' · '+nf(v.blob.size/1048576, 1)+' МБ · '+(v.field ? 'GPS: «'+v.field+'»' : SC.field ? 'поле «'+SC.field+'»' : 'без поля')), capBox(v),
       el('button', {class:'btn small ghost', 'aria-label':'видалити відео', onclick:() => { SC.videos = SC.videos.filter(x => x!==v); renderScForm(); }}, '✕')))) : '',
     thumbs.length ? el('div', {class:'sc-phs'}, thumbs) : '',
     el('div', {class:'toolbar', style:'margin:0'},
@@ -5373,14 +5385,14 @@ async function saveScout(){
     sow: (() => { const w = {}; SOW_F.forEach(([k]) => { const v = SC.sow[k]; if(v!=='' && v!=null && isFinite(+v)) w[k] = +v; }); return Object.keys(w).length ? w : null; })(),
     density_calc: SC.dc.on && dcCalc() ? {row:dcRow(), len:+SC.dc.len, counts:SC.dc.counts.filter(v => v!=='').map(Number)} : null,
     density: SC.density==='' ? null : +SC.density, forecast: SC.forecast==='' ? null : +SC.forecast, comment:SC.comment.trim(), gps:SC.gps ? {lat:SC.gps.lat, lon:SC.gps.lon, acc:SC.gps.acc, auto:SC.gps.auto || null, inside:!!SC.gps.inside, m:SC.gps.m ?? null} : null,
-    photos: photos.map((p, i) => ({k:i, path:'media/'+y+'/'+SC.id+'-'+(i+1)+'.jpg', lat:p.lat, lon:p.lon, acc:p.acc, src:p.src || 'manual', field:p.field || SC.field, at:p.at, w:p.w, h:p.h, bytes:p.bytes, ...(p.tag ? {tag:p.tag} : {}), ...(p.gal ? {gal:true, taken:p.taken || null, taken_src:p.takenSrc || null} : {})})),
+    photos: photos.map((p, i) => ({k:i, path:'media/'+y+'/'+SC.id+'-'+(i+1)+'.jpg', lat:p.lat, lon:p.lon, acc:p.acc, src:p.src || 'manual', field:p.field || SC.field, at:p.at, w:p.w, h:p.h, bytes:p.bytes, ...(p.tag ? {tag:p.tag} : {}), ...(p.gal ? {gal:true, taken:p.taken || null, taken_src:p.takenSrc || null} : {}), ...capOf(p)})),
     voice: SC.voice.map((v, i) => ({k:np+i, path:'media/'+y+'/'+SC.id+'-v'+(i+1)+'.'+audExt(v.mime), mime:v.mime, dur:v.dur, at:v.at, bytes:v.blob.size, status:'pending', text:null}))};
   if(SC.task) doc.task = SC.task.id;
   if(SC.nogps) doc.nogps = {reason:SC.nogps.reason, at:SC.nogps.at, waited:SC.nogps.waited, late:!!SC.nogps.late, ...(SC.nogps.lateAt ? {lateAt:SC.nogps.lateAt} : {})};
   clearTimeout(SC.retryT); clearTimeout(SC.fbT);
   const blobs = [...photos.map(p => p.blob), ...SC.voice.map(v => v.blob)];
   doc.videos = SC.videos.map((v, i) => { const parts = []; for(let o = 0, n = 1; o < v.blob.size; o += VPART, n++){ parts.push({k:blobs.length, vpart:true, wifi:true, path:'media/'+y+'/'+SC.id+'-video'+(i+1)+'.'+vExt(v.mime)+'.part'+n}); blobs.push(v.blob.slice(o, o+VPART)); }
-    return {mime:v.mime, dur:v.dur, at:v.at, bytes:v.blob.size, lat:v.lat, lon:v.lon, acc:v.acc, src:v.src || 'manual', field:v.field || SC.field, parts, status:'pending', text:null}; });
+    return {mime:v.mime, dur:v.dur, at:v.at, bytes:v.blob.size, lat:v.lat, lon:v.lon, acc:v.acc, src:v.src || 'manual', field:v.field || SC.field, parts, status:'pending', text:null, ...capOf(v)}; });
   const item = {id:SC.id, path:'scouts/'+y+'/'+SC.id+'.json', doc, blobs,
     urls:[...photos.map((p, i) => ({path:doc.photos[i].path, url:p.url})), ...SC.voice.map((v, i) => ({path:doc.voice[i].path, url:v.url}))], vurls:SC.videos.map(v => v.url)};
   try{ await OUTBOX.put(item); }catch(e){ msg.textContent = 'Не вдалось зберегти на телефоні: '+e.message; return; }
@@ -5468,8 +5480,8 @@ function scoutBody(d){
   const notes = {}; ((d.ai || {}).photo_notes || []).forEach(x => notes[x.n] = x.text); const used = new Set((d.ai || {}).used || []);
   const all = d.photos.map((p, i) => el('figure', {class:'sc-thw'}, lu(i) ? el('img', {class:'sc-th', src:lu(i), alt:'фото', onclick:() => openPhoto(lu(i))}) : photoImg(p.path),
     np > 1 ? el('span', {class:'sc-n'+(used.has(i+1) ? ' used' : ''), title: used.has(i+1) ? 'AI розглянув у повній якості' : ''}, String(i+1)) : '',
-    p.gal ? el('figcaption', {class:'note'}, galNote(p, d.date)+(p.lat==null ? ' · без місця' : '')) : '', notes[i+1] ? el('figcaption', {}, notes[i+1]) : ''));
-  (d.videos || []).forEach((v, i) => all.unshift(el('figure', {class:'sc-thw'}, videoTile(v, d.pending && d.localV ? d.localV[i] : null))));
+    p.gal ? el('figcaption', {class:'note'}, galNote(p, d.date)+(p.lat==null ? ' · без місця' : '')) : '', capLine(p), notes[i+1] ? el('figcaption', {}, notes[i+1]) : ''));
+  (d.videos || []).forEach((v, i) => all.unshift(el('figure', {class:'sc-thw'}, videoTile(v, d.pending && d.localV ? d.localV[i] : null), capLine(v))));
   const SHOW = 8, imgs = all.length > SHOW && !d._all ? [...all.slice(0, SHOW), el('button', {class:'btn small ghost sc-more-ph', onclick:ev => { d._all = true; const g = ev.target.closest('.sc-gal'); g.replaceChildren(...all); }}, 'Показати всі ('+all.length+')')] : all;
   const txt = [];
   (d.voice || []).forEach((v, i) => txt.push(el('div', {class:'sc-vt'},
@@ -5810,7 +5822,8 @@ async function wkMedia(t, k, files){
   }catch(e){ WK.up[key] = '⚠ Не відправлено: '+e.message+' — спробуйте ще раз (потрібен інтернет)'; wkUpShow(key); }
 }
 function wkUpShow(key){ const n = document.querySelector('[data-wkup="'+CSS.escape(key)+'"]'); if(n){ n.textContent = WK.up[key] || ''; n.hidden = !WK.up[key]; } }
-function wkMediaRow(m){ return el('div', {class:'sc-phs', style:'margin:4px 0'}, m.map(x => el('figure', {class:'sc-thw'}, x.kind==='video' ? videoTile(x) : photoImg(x.path)))); }
+function wkMediaRow(m, t, k){ return el('div', {class:'sc-phs', style:'margin:4px 0'}, m.map((x, i) => el('figure', {class:'sc-thw', style:'width:150px'}, x.kind==='video' ? videoTile(x) : photoImg(x.path),
+  t ? capBox({...x}, async o => { try{ await wkSave(t, k, P => { const mm = [...(P.media || [])]; if(mm[i]) mm[i] = {...mm[i], machine:o.machine || null, caption:o.caption || null}; return {...P, media:mm}; }, 'підпис до фото «'+tskItemName(t, k)+'»'); toast('Підпис збережено'); }catch(e){ toast('Не збережено: '+e.message); } }) : capLine(x)))); }
 function wkItem(t, c, i, canDo){
   const P = wkP(t, c.k), key = t.id+'|'+c.k, m = P.media || [];
   const inp = el('input', {type:'file', accept:'image/*,video/*', multiple:'', hidden:'', on:{change:ev => { const fs = [...ev.target.files]; ev.target.value = ''; if(fs.length) wkMedia(t, c.k, fs); }}});
@@ -5823,7 +5836,7 @@ function wkItem(t, c, i, canDo){
       el('div', {style:P.done ? 'color:var(--good);font-weight:600' : 'font-weight:600'}, (P.done && canDo ? '✅ ' : '')+c.t),
       c.how ? el('div', {class:'note'}, c.how) : '',
       P.done && P.at ? el('div', {class:'note'}, 'зроблено '+P.at.slice(8, 10)+'.'+P.at.slice(5, 7)+' '+P.at.slice(11, 16)+(P.by && !canDo ? ' · '+P.by : '')) : '')),
-    m.length ? wkMediaRow(m) : '',
+    m.length ? wkMediaRow(m, canDo ? t : null, c.k) : '',
     P.comment && !canDo ? el('div', {}, '✍ '+P.comment) : '',
     el('div', WK.up[key] ? {class:'note', 'data-wkup':key, style:'color:var(--accent)'} : {class:'note', 'data-wkup':key, hidden:'', style:'color:var(--accent)'}, WK.up[key] || ''),
     canDo ? el('div', {class:'toolbar', style:'margin:4px 0 0;gap:6px'}, tick,
@@ -5876,8 +5889,8 @@ function ivForm(){
       el('button', {class:'btn', onclick:() => inp.click()}, '📎 Фото / відео'), inp),
     F.voice.length ? el('div', {}, F.voice.map((v, i) => el('div', {class:'sc-voice'}, el('span', {}, '🎙 '+mmss(v.dur)), el('audio', {controls:'', preload:'metadata', src:v.url}),
       el('button', {class:'btn small ghost', onclick:() => { F.voice.splice(i, 1); renderTasks(); }}, '✕')))) : '',
-    F.photos.length || F.videos.length ? el('div', {class:'sc-phs'}, [...F.photos.map((p, i) => el('figure', {class:'sc-ph'}, el('img', {src:p.url, alt:'фото'}), el('button', {class:'btn small ghost', onclick:() => { F.photos.splice(i, 1); renderTasks(); }}, '✕'))),
-      ...F.videos.map((v, i) => el('figure', {class:'sc-ph'}, el('video', {src:v.url, playsinline:'', preload:'metadata', class:'sc-vprev'}), el('figcaption', {}, '🎥 '+nf(v.blob.size/1048576, 1)+' МБ'), el('button', {class:'btn small ghost', onclick:() => { F.videos.splice(i, 1); renderTasks(); }}, '✕')))]) : '',
+    F.photos.length || F.videos.length ? el('div', {class:'sc-phs'}, [...F.photos.map((p, i) => el('figure', {class:'sc-ph'}, el('img', {src:p.url, alt:'фото'}), capBox(p), el('button', {class:'btn small ghost', onclick:() => { F.photos.splice(i, 1); renderTasks(); }}, '✕'))),
+      ...F.videos.map((v, i) => el('figure', {class:'sc-ph'}, el('video', {src:v.url, playsinline:'', preload:'metadata', class:'sc-vprev'}), el('figcaption', {}, '🎥 '+nf(v.blob.size/1048576, 1)+' МБ'), capBox(v), el('button', {class:'btn small ghost', onclick:() => { F.videos.splice(i, 1); renderTasks(); }}, '✕')))]) : '',
     el('textarea', {rows:2, placeholder:'або напишіть текстом (не обов’язково)', style:'width:100%', on:{input:ev => F.text = ev.target.value}}, F.text),
     el('div', {class:'toolbar', style:'margin:6px 0 0;gap:6px'}, el('button', rec ? {class:'btn primary', disabled:''} : {class:'btn primary', onclick:ivSave}, 'Відправити звіт'),
       el('button', {class:'btn ghost', onclick:() => { if((F.voice.length || F.photos.length || F.videos.length || F.text.trim()) && !confirm('Скасувати звіт?')) return; recStop(); RPT.form = null; renderTasks(); }}, 'Скасувати')));
@@ -5886,10 +5899,10 @@ async function ivSave(){
   const F = RPT.form; if(!F) return;
   if(!F.text.trim() && !F.voice.length && !F.photos.length && !F.videos.length){ toast('Порожній звіт: надиктуйте, напишіть або додайте фото'); return; }
   const now = isoNow(), y = now.slice(0, 4), id = 'r-'+now.slice(0, 19).replace(/[-:T]/g, '')+'-'+Math.random().toString(36).slice(2, 6), blobs = [];
-  const photos = F.photos.map((p, i) => { blobs.push(p.blob); return {k:blobs.length-1, path:'media/'+y+'/'+id+'-'+(i+1)+'.jpg', w:p.w, h:p.h, at:p.at, bytes:p.blob.size}; });
+  const photos = F.photos.map((p, i) => { blobs.push(p.blob); return {k:blobs.length-1, path:'media/'+y+'/'+id+'-'+(i+1)+'.jpg', w:p.w, h:p.h, at:p.at, bytes:p.blob.size, ...capOf(p)}; });
   const voice = F.voice.map((v, i) => { blobs.push(v.blob); return {k:blobs.length-1, path:'media/'+y+'/'+id+'-v'+(i+1)+'.'+audExt(v.mime), mime:v.mime, dur:v.dur, at:v.at, bytes:v.blob.size, status:'pending', text:null}; });
   const videos = F.videos.map((v, i) => { const parts = []; for(let o = 0, n = 1; o < v.blob.size; o += VPART, n++){ parts.push({k:blobs.length, vpart:true, wifi:true, path:'media/'+y+'/'+id+'-video'+(i+1)+'.'+vExt(v.mime)+'.part'+n}); blobs.push(v.blob.slice(o, o+VPART)); }
-    return {mime:v.mime, dur:v.dur, at:v.at, bytes:v.blob.size, parts, status:'pending', text:null}; });
+    return {mime:v.mime, dur:v.dur, at:v.at, bytes:v.blob.size, parts, status:'pending', text:null, ...capOf(v)}; });
   const doc = {kind:'report', v:1, id, date:isoToday(), at:now, by:whoName(), author:whoName(), field:null, text:F.text.trim(), photos, voice, videos};
   const item = {id, path:'reports/'+y+'/'+id+'.json', doc, blobs, urls:[...photos.map((p, i) => ({path:p.path, url:F.photos[i].url})), ...voice.map((v, i) => ({path:v.path, url:F.voice[i].url}))], vurls:F.videos.map(v => v.url)};
   try{ await OUTBOX.put(item); }catch(e){ toast('Не вдалось зберегти на телефоні: '+e.message); return; }
@@ -5901,8 +5914,8 @@ async function ivSave(){
 function ivCard(r, pending){
   const own = ROLE==='o', t = ivText(r), lu = p => pending && r.localUrls ? (r.localUrls.find(u => u.path===p) || {}).url : null;
   const vt = [...(r.voice || []), ...(r.videos || [])].some(v => v.status!=='done' && v.status!=='error');
-  const media = [...(r.videos || []).map((v, i) => el('figure', {class:'sc-thw'}, videoTile(v, pending && r.localV ? r.localV[i] : null))),
-    ...(r.photos || []).map(p => el('figure', {class:'sc-thw'}, lu(p.path) ? el('img', {class:'sc-th', src:lu(p.path), alt:'фото', onclick:() => openPhoto(lu(p.path))}) : photoImg(p.path)))];
+  const media = [...(r.videos || []).map((v, i) => el('figure', {class:'sc-thw'}, videoTile(v, pending && r.localV ? r.localV[i] : null), capLine(v))),
+    ...(r.photos || []).map(p => el('figure', {class:'sc-thw'}, lu(p.path) ? el('img', {class:'sc-th', src:lu(p.path), alt:'фото', onclick:() => openPhoto(lu(p.path))}) : photoImg(p.path), capLine(p)))];
   const box = el('div', {class:'card', style:'border-left:3px solid '+(r.reply ? 'var(--good)' : 'var(--accent)')},
     el('div', {class:'toolbar', style:'margin:0;gap:6px'}, el('b', {}, '💡 '+(own ? (r.author || 'Керуючий')+' · ' : '')+String(r.at || '').slice(8, 10)+'.'+String(r.at || '').slice(5, 7)+' '+String(r.at || '').slice(11, 16)),
       pending ? el('span', {class:'pill'}, '⏳ відправляється') : r.reply ? el('span', {class:'pill', style:'color:var(--good)'}, '👍 прийнято') : own ? el('span', {class:'pill bad'}, 'нове') : ''),

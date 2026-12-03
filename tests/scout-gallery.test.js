@@ -48,9 +48,11 @@ const FIX = '/home/claude/tfix';   // old.jpg — EXIF 26.11 14:05 без GPS; g
     ok(/🖼 з галереї · ⚠ знято 26\.11 14:05 · без місця/.test(caps[0]), 'старе фото: ⚠ знято 26.11 14:05 · без місця — '+caps[0]);
     ok(/🖼 з галереї · знято 03\.12 10:00 · GPS: «75»/.test(caps[1]), 'фото з EXIF-GPS: знято 03.12 10:00 · GPS «75» — '+caps[1]);
     ok(/🖼 з галереї · знято \d\d\.\d\d \d\d:\d\d · без місця/.test(caps[2]), 'без EXIF: дата файла, без місця — '+caps[2]);
+    await pg.fill('#sc-form input[placeholder="✍ підпис"]', 'кірка на сходах'); await pg.press('#sc-form input[placeholder="✍ підпис"]', 'Tab');
     await pg.click('#sc-save'); await pg.waitForTimeout(4000);
     const doc = (puts.find(x => /^scouts\//.test(x[0])) || [])[1] || {};
     const P = doc.photos || [];
+    ok(P[0].caption==='кірка на сходах', 'підпис до фото огляду збережено');
     ok(P.length===3 && P.every(p => p.gal), 'у збереженому огляді 3 фото з позначкою gal');
     ok(P[0].taken==='2026-11-26T14:05' && P[0].taken_src==='exif' && P[0].lat==null && P[0].src==='gallery', 'фото 1: taken з EXIF, без координат (не підставлено GPS огляду)');
     ok(P[1].lat > 48.71 && P[1].src==='exif' && P[1].field==='75', 'фото 2: координати з EXIF, поле 75');

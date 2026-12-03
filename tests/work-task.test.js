@@ -57,6 +57,8 @@ const TASK = JSON.parse(fs.readFileSync('/home/claude/wk/task.json', 'utf8'));
     await ins[0].setInputFiles(['/home/claude/tfix/plain.jpg']); await pg.waitForTimeout(3000);
     ok(puts.some(x => /^media\/2026\/task-m-20261205-subota-roof-.*\.jpg$/.test(x[0])), 'фото до пункту 1 відправлено в media/');
     ok(((last(puts).progress || {}).roof || {}).media.length===1, 'фото записано в progress.roof.media');
+    await pg.fill('#tsk-body input[placeholder="🚜 техніка"]', 'Deutz X720'); await pg.press('#tsk-body input[placeholder="🚜 техніка"]', 'Tab'); await pg.waitForTimeout(2500);
+    ok((((last(puts).progress || {}).roof || {}).media || [])[0].machine==='Deutz X720', 'підпис під фото пункту: техніка Deutz X720');
     const ins2 = await pg.$$('#tsk-body input[type=file]');
     await ins2[1].setInputFiles([{name:'v.mp4', mimeType:'video/mp4', buffer:Buffer.alloc(4*1048576, 1)}]); await pg.waitForTimeout(4000);
     const v = (((last(puts).progress || {}).akb || {}).media || [])[0] || {};

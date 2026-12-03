@@ -46,10 +46,13 @@ const REP = {kind:'report', v:1, id:'r-20261203190000-ab12', date:'2026-12-03', 
     ok(/🎙 Надиктувати/.test(await pg.textContent('#tsk-body')), 'форма: «🎙 Надиктувати», «📎 Фото / відео»');
     await pg.evaluate(() => { RPT.form.voice.push({blob:new Blob([new Uint8Array(3000)], {type:'audio/webm'}), url:'', dur:7, mime:'audio/webm', at:isoNow()}); renderTasks(); }); await pg.waitForTimeout(1200);
     await (await pg.$('#tsk-body input[type=file]')).setInputFiles(['/home/claude/tfix/plain.jpg']); await pg.waitForTimeout(1500);
+    await pg.fill('#tsk-body input[placeholder="🚜 техніка"]', 'CASE 5088'); await pg.press('#tsk-body input[placeholder="🚜 техніка"]', 'Tab');
+    await pg.fill('#tsk-body input[placeholder="✍ підпис"]', 'мотогодини 7372'); await pg.press('#tsk-body input[placeholder="✍ підпис"]', 'Tab');
     await pg.fill('#tsk-body textarea', 'Зробив додатково: прибрав на току');
     await pg.click('text=Відправити звіт'); await pg.waitForTimeout(5000);
     const r = (puts.find(x => /^reports\/2026\/r-.*\.json$/.test(x[0])) || [])[1] || {};
     ok(r.kind==='report' && r.text==='Зробив додатково: прибрав на току' && r.voice.length===1 && r.voice[0].status==='pending' && r.photos.length===1, 'звіт записано: текст, голос (pending), фото');
+    ok(r.photos[0].machine==='CASE 5088' && r.photos[0].caption==='мотогодини 7372', 'підпис фото: техніка CASE 5088 + «мотогодини 7372»');
     ok(puts.some(x => /^media\/2026\/r-.*-1\.jpg$/.test(x[0])) && puts.some(x => /^media\/2026\/r-.*-v1\.webm$/.test(x[0])), 'фото й голос відправлено в media/');
     ok(!puts.some(x => /^scouts\//.test(x[0])), 'звіт не потрапив в огляди');
     await pg.waitForTimeout(1500); const t = await pg.textContent('#tsk-body');
