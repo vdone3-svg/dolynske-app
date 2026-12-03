@@ -1358,7 +1358,7 @@ function toast(t){ const x = toastEl(); x.textContent = t; x.style.opacity = 1; 
 const toSerial = s => Math.round(Date.parse(s+'T00:00:00Z')/864e5) + 25569;
 const isoOf = n => { const d = dt(n); return d.y+'-'+String(d.m).padStart(2,'0')+'-'+String(d.d).padStart(2,'0'); };
 let ROLE = 'b', TAB = 'day', REAL_ROLE = 'b';   // REAL_ROLE — роль входу; ROLE — що показуємо (власник може дивитись «як Каріна / як Вова»)
-const APP_VER = '03.12d';
+const APP_VER = '03.12e';
 const TABS = [['report','📋 Звіт дня'],['tasks','🎯 Завдання'],['day','День'],['plan','План'],['map','Карта'],['scout','Огляди'],['agro','Агрозвіт'],['history','Історія поля'],['overview','Огляд'],['fields','Поля'],['inputs','Гібриди і ресурси'],['fuel','Пальне'],['tech','Техніка'],['batt','🔋 АКБ'],['stock','Склад'],['journal','Журнал'],['settings','Довідники']];
 function pushRow(sheet, obj){ const s = RAW[sheet]; s.r.push(s.h.map(h => obj[h] ?? null)); }
 function recompute(){ const keep = YEAR; MODEL = compute(RAW); if(MODEL.years.includes(keep)) YEAR = keep; }
@@ -5842,6 +5842,39 @@ function wkCard(t, who){
     el('button', {class:'btn ghost', onclick:async () => { if(!confirm('Скасувати це завдання?')) return; try{ await tskSave(t, {status:'rejected', closed:isoNow(), reason:'скасовано власником'}, 'скасовано власником'); }catch(e){ toast('Не збережено: '+e.message); } }}, 'Скасувати')));
   return box;
 }
+// --- форма власника «🧰 Завдання Вові» (03.12): назва, дата, пункти рядками (можна надиктувати клавіатурою iPhone), шаблони ref/work_templates.json
+const WKF = {open:false, title:'', due:'', note:'', text:'', tpl:null};
+async function wkTemplates(force){ if(WKF.tpl && !force) return WKF.tpl; try{ WKF.tpl = (await getJSON('ref/work_templates.json')) || {kind:'work_templates', items:[]}; }catch(e){ WKF.tpl = {kind:'work_templates', items:[]}; } return WKF.tpl; }
+const wkLines = s => s.split(/\n+/).map(x => x.replace(/^\s*(\d+[.)]|[-–•*✓☐])\s*/, '').trim()).filter(Boolean);
+function wkNewForm(){
+  if(!WKF.open) return el('button', {class:'btn primary', onclick:() => { const d = addDays(isoToday(), 1); Object.assign(WKF, {open:true, title:'Завдання на '+dmy(d), due:d, note:'', text:''}); renderTasks(); wkTemplates().then(() => WKF.open && renderTasks()); }}, '🧰 Завдання Вові');
+  const T = (WKF.tpl || {}).items || [], n = wkLines(WKF.text).length;
+  const ta = el('textarea', {rows:8, placeholder:'Кожен пункт — з нового рядка.\nМожна надиктувати: мікрофон на клавіатурі iPhone.', style:'width:100%', on:{input:ev => { WKF.text = ev.target.value; const c = document.getElementById('wkf-n'); if(c) c.textContent = wkLines(WKF.text).length+' пунктів'; }}}, WKF.text);
+  const make = status => { const items = wkLines(WKF.text); if(!items.length){ toast('Додайте хоча б один пункт'); return null; }
+    const id = 'w-'+(WKF.due || isoToday()).replace(/-/g, '')+'-'+Math.random().toString(36).slice(2, 6);
+    return {kind:'task', v:1, type:'work', id, key:'work', status, created:isoNow(), by:'власник', farm:'dolynske', field:null, season:null, level:'warn',
+      title:WKF.title.trim() || 'Завдання', why:'', decision:'', note:WKF.note.trim(), checklist:items.map((t, i) => ({k:'p'+(i+1), t, how:''})), branches:[],
+      due:WKF.due || null, point:null, trigger:null, progress:{}, history:[], ...(status==='open' ? {sent:isoNow()} : {})}; };
+  const go = async (ev, status) => { const t = make(status); if(!t) return; ev.target.disabled = true;
+    try{ await tskSave(t, {}, status==='open' ? 'створено й відправлено керуючому' : 'чернетка створена'); WKF.open = false; WKF.text = ''; toast(status==='open' ? 'Відправлено Вові' : 'Чернетку збережено'); renderTasks(); }
+    catch(e){ toast('Не збережено: '+e.message); ev.target.disabled = false; } };
+  return el('div', {class:'card', style:'border-left:3px solid var(--accent)'}, el('b', {}, '🧰 Завдання Вові'),
+    T.length ? el('div', {class:'toolbar', style:'margin:6px 0'}, el('span', {class:'note'}, 'Шаблон:'), el('select', {on:{change:ev => { const x = T[+ev.target.value]; if(!x) return;
+      WKF.text = (x.checklist || []).join('\n'); if(x.title) WKF.title = x.title; renderTasks(); }}}, el('option', {value:''}, 'вибрати…'), ...T.map((x, i) => el('option', {value:String(i)}, x.name)))) : '',
+    el('label', {class:'sc-f'}, el('span', {class:'note'}, 'Назва'), el('input', {value:WKF.title, on:{input:ev => WKF.title = ev.target.value}})),
+    el('label', {class:'sc-f'}, el('span', {class:'note'}, 'На коли'), el('input', {type:'date', value:WKF.due, on:{change:ev => WKF.due = ev.target.value}})),
+    el('label', {class:'sc-f'}, el('span', {class:'note'}, 'Пункти'), ta), el('div', {class:'note', id:'wkf-n'}, n+' пунктів'),
+    el('label', {class:'sc-f'}, el('span', {class:'note'}, 'Примітка Вові (не обов’язково)'), el('input', {value:WKF.note, on:{input:ev => WKF.note = ev.target.value}})),
+    el('div', {class:'toolbar', style:'margin:6px 0 0;gap:6px'},
+      el('button', {class:'btn primary', onclick:ev => go(ev, 'open')}, '📤 Відправити Вові'),
+      el('button', {class:'btn', onclick:ev => go(ev, 'draft')}, 'Зберегти чернетку'),
+      el('button', {class:'btn ghost', onclick:async ev => { const items = wkLines(WKF.text); if(!items.length){ toast('Немає пунктів для шаблону'); return; }
+        const name = prompt('Назва шаблону:', WKF.title); if(!name) return; ev.target.disabled = true;
+        try{ const D = await wkTemplates(true); const its = (D.items || []).filter(x => x.name!==name); its.push({name, title:WKF.title, checklist:items});
+          await putJSON('ref/work_templates.json', {...D, kind:'work_templates', items:its}, 'Шаблон завдань: '+name); WKF.tpl = null; await wkTemplates(true); toast('Шаблон збережено'); renderTasks(); }
+        catch(e){ toast('Не збережено: '+e.message); ev.target.disabled = false; } }}, '💾 Як шаблон'),
+      el('button', {class:'btn ghost', onclick:() => { WKF.open = false; renderTasks(); }}, 'Скасувати')));
+}
 // --- картка для агронома
 function tskCardA(t){
   if(isWork(t)) return wkCard(t, 'a');
@@ -5940,7 +5973,7 @@ async function renderTasks(){
     return;
   }
   const sec = (title, arr, open) => arr.length ? el('details', open ? {open:''} : {}, el('summary', {}, el('b', {}, title+' ('+arr.length+')')), el('div', {style:'display:grid;gap:10px;margin-top:6px'}, arr.map(tskCardO))) : '';
-  body.replaceChildren(hint, tskNewForm(),
+  body.replaceChildren(el('div', {style:'margin-bottom:8px'}, wkNewForm()), hint, tskNewForm(),
     by('draft').length || by('open').length ? '' : el('p', {}, '✅ Чернеток і відкритих завдань немає.'),
     sec('📝 Чернетки — відправити агроному?', by('draft'), true), sec('🚜 У роботі', by('open'), true),
     sec('Закриті', by('done').slice(0, 20), false), sec('Відхилені', by('rejected').slice(0, 20), false));
