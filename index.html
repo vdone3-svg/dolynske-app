@@ -1358,7 +1358,7 @@ function toast(t){ const x = toastEl(); x.textContent = t; x.style.opacity = 1; 
 const toSerial = s => Math.round(Date.parse(s+'T00:00:00Z')/864e5) + 25569;
 const isoOf = n => { const d = dt(n); return d.y+'-'+String(d.m).padStart(2,'0')+'-'+String(d.d).padStart(2,'0'); };
 let ROLE = 'b', TAB = 'day', REAL_ROLE = 'b';   // REAL_ROLE — роль входу; ROLE — що показуємо (власник може дивитись «як Каріна / як Вова»)
-const APP_VER = '05.12a';
+const APP_VER = '05.12b';
 const TABS = [['report','📋 Звіт дня'],['tasks','🎯 Завдання'],['day','День'],['plan','План'],['map','Карта'],['scout','Огляди'],['agro','Агрозвіт'],['history','Історія поля'],['overview','Огляд'],['fields','Поля'],['inputs','Гібриди і ресурси'],['fuel','Пальне'],['tech','Техніка'],['batt','🔋 АКБ'],['stock','Склад'],['journal','Журнал'],['settings','Довідники']];
 function pushRow(sheet, obj){ const s = RAW[sheet]; s.r.push(s.h.map(h => obj[h] ?? null)); }
 function recompute(){ const keep = YEAR; MODEL = compute(RAW); if(MODEL.years.includes(keep)) YEAR = keep; }
@@ -3571,6 +3571,8 @@ async function renderPlan(){
   const body = $('#plan-body'); body.replaceChildren(el('p', {class:'note'}, 'Завантажую план…'));
   const P = await loadPlan(PLAN.day); if(!FWX.data) await ensureFwx();
   if(!P){ body.replaceChildren(el('p', {class:'note'}, 'Плану на '+dm(PLAN.day)+' ще немає. Чернетка складається автоматично щовечора (~18:00) разом з оновленням погоди, вранці — уточнюється на сьогодні, якщо її не затверджено.')); $('#plan-src').textContent = ''; return; }
+  if(P.status==='paused'){ const wx = planWeather(isoToday(), P); $('#plan-src').textContent = '';   // простій (власник 05.12): план не складається
+    body.replaceChildren(el('div', {class:'card', style:'border-left:3px solid var(--warn)'}, el('h3', {}, '⏸ План призупинено'), el('p', {style:'margin:0'}, (P.reason || 'Простій')+(P.paused_from ? ' · з '+dm(P.paused_from) : '')+'. Погода, озимина й тривоги працюють; план відновиться, коли власник скаже.')), ...(wx ? [wx] : [])); return; }
   const own = ROLE==='o', E = PLAN.edit && PLAN.edit.date===P.date ? PLAN.edit : null, X = E || P, editable = (own || ROLE==='a') && X.status!=='approved';
   const st = {draft:['Чернетка', 'var(--warn)'], edited:['Виправлено'+(X.edited_by ? ' ('+X.edited_by+')' : '')+' — не затверджено', 'var(--warn)'], approved:['✓ Затверджено', 'var(--good)']}[X.status] || ['?', ''];
   $('#plan-src').textContent = 'склав розрахунок '+new Date(P.generated).toLocaleString('uk-UA', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'})+(P.approved_at ? ' · затвердив '+(P.approved_by || 'власник')+' '+new Date(P.approved_at).toLocaleString('uk-UA', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) : '');
@@ -3695,9 +3697,10 @@ function planH48(PTS, pd){
     // Статус оранки — беремо з plow.days (той самий що і в 7-денній таблиці, без власної логіки)
     const plowSts = PTS.map(p => pd(p, dateStr).st).filter(Boolean);
     const plowSt = plowSts.sort((a,b)=>RK[b]-RK[a])[0] || 'ні';
+    const night = plowSt==='ні' && (h >= 18 || h < 6) && pSum < 0.5 && (tsAvg==null || tsAvg >= -3) && PTS.every(p => { const o = pd(p, dateStr); return !o.st || o.st!=='ні' || plowNightOk(o); });   // ніч 18–06 за правилом плану
     // іконка
     const ic = pSum >= 0.5 ? (tAvg!=null && tAvg <= 0 ? '🌨' : pSum >= 3 ? '🌧' : '🌦') : (tAvg!=null && tAvg < 0 ? '🌙' : '☀');
-    blocks.push({h, dayLabel, dateStr, tAvg, pSum, wMax, tsAvg, plowSt, ic});
+    blocks.push({h, dayLabel, dateStr, tAvg, pSum, wMax, tsAvg, plowSt, night, ic});
   }
   if(!blocks.length) return null;
 
@@ -3758,17 +3761,25 @@ function planH48(PTS, pd){
   const plRow = el('tr',{style:'border-top:1px solid var(--line)'});
   plRow.append(el('td',{style:'padding:3px 0;white-space:nowrap;position:sticky;left:0;background:var(--card,var(--bg))'},'🚜 Оранка'));
   cols.forEach(({b,isNewDay}) => {
-    plRow.append(el('td',{style:'text-align:center;padding:3px;border-left:'+(isNewDay?'2px solid var(--accent)':'1px solid var(--line)')+';background:'+PC[b.plowSt]+';color:#fff;font-size:12px'},
-      b.plowSt==='так'?'✓':b.plowSt==='обмежено'?'~':'✗'));
+    plRow.append(el('td',{style:'text-align:center;padding:3px;border-left:'+(isNewDay?'2px solid var(--accent)':'1px solid var(--line)')+';background:'+(b.plowSt==='ні' && b.night ? PC['обмежено'] : PC[b.plowSt])+';color:#fff;font-size:12px'},
+      b.plowSt==='так'?'✓':b.plowSt==='обмежено'?'~':(b.plowSt==='ні' && b.night ? '🌙~' : '✗')));
   });
   tb.append(plRow);
 
   return el('div', {},
     el('h4', {style:'margin:0 0 6px;font-size:13px;color:var(--fg2);font-weight:500'}, '⏱ По годинах — 48 год'),
     el('div', {style:'overflow-x:auto;margin-bottom:4px'}, tb),
-    el('div', {class:'note', style:'margin-bottom:10px'}, 'Блоки по 3 год · середнє '+withH48.length+' точок (ECMWF+ICON). Оранка — той самий розрахунок що і в таблиці нижче.'));
+    el('div', {class:'note', style:'margin-bottom:10px'}, 'Блоки по 3 год · середнє '+withH48.length+' точок (ECMWF+ICON). Оранка — той самий розрахунок що і в таблиці нижче; 🌙~ — уночі обмежено: промерзла лише кірка, ґрунт не холодніше −3 °C (так само рахує «План»).'));
 }
 
+// вдень «ні» лише через поверхневу кірку → уночі «обмежено» (те саме правило, що plow_cap у tools/plan.py: без промерзання 7–28 см / глибше, перезволоження, дощу; ґрунт 0–7 см ≥ −3 °C)
+function plowNightOk(o){
+  if(!o || o.st!=='ні') return false; const why = o.why || [];
+  if(why.some(w => /7–28|глибше|перезвол|дощ/.test(w))) return false;
+  const fr = why.find(w => /промерз/.test(w)); if(!fr) return false;
+  const m = fr.match(/t 0–7 см\s*([−-]?\d+(?:[.,]\d+)?)°/); const t = m ? parseFloat(m[1].replace('−', '-').replace(',', '.')) : null;
+  return t!=null && t >= -3;
+}
 // агрометео на 7 днів від дня плану — усе в одній таблиці; середнє двох моделей (ECMWF/ICON) і точок погоди, статуси — найгірший
 // перемикач господарства для погоди (Долинське — точки Захід/Схід і поля; інші — з ref/farms.json → geo/weather.json farms)
 let WXF = (() => { try{ return localStorage.getItem('dl_wx_farm') || 'dolynske'; }catch(e){ return 'dolynske'; } })();
@@ -3854,6 +3865,12 @@ function planWeather(from, P){
   // ── Колонки: спочатку почасові (2 дні), потім денні (3–7) ───────────────────
   // "COL" — унікальний descriptor колонки
   // type: 'h3' | 'day'
+  // ніч «обмежено» за правилом плану: у всіх точок «ні» лише через кірку і t ≥ −3; у 3-год колонках — лише блоки 18–06 без опадів і з ґрунтом ≥ −3 °C
+  // nightAt → '' (ніде) | 'усі' | назви точок, де вночі можна (напр. «захід»: Ферма, Кабаняче… — план рахує по полю, таблиця — найгірше з точок)
+  const nightAt = c => { const ok = PTS.filter(p => { const o = pd(p, c.d); return o && o.st && (o.st!=='ні' || plowNightOk(o)); });
+    if(!ok.length || !PTS.some(p => (pd(p, c.d) || {}).st==='ні' && plowNightOk(pd(p, c.d)))) return '';
+    if(c.type==='h3' && !((c.b.hh >= 18 || c.b.hh < 6) && c.b.pSum < 0.5 && (c.b.tsAvg==null || c.b.tsAvg >= -3))) return '';
+    return ok.length===PTS.length ? 'усі' : ok.map(p => String(Object.keys(srcPts).find(k => srcPts[k]===p) || '').toLowerCase()).join(', '); };
   const cols = [
     ...h3blocks.map(b => ({type:'h3', b, d:b.dateStr})),
     ...dates.slice(withH48.length ? 2 : 0).map(d => ({type:'day', o:D.find(x=>x.d===d), d}))
@@ -3941,10 +3958,13 @@ function planWeather(from, P){
     ice: c => { const o=c.type==='h3'?D.find(x=>x.d===c.d)||{}:c.o; return o.ice?'ризик':'—'; },
     iceSt: c => { const o=c.type==='h3'?D.find(x=>x.d===c.d)||{}:c.o; return o.ice?'color:var(--bad);font-weight:600':''; },
     plow: c => {
-      const st = c.type==='h3' ? c.b.plowSt : c.o.st;
+      const st = c.type==='h3' ? c.b.plowSt : c.o.st, nt = st==='ні' && nightAt(c);
+      if(nt) return el('span', {title:'Вдень ні. Вночі — обмежено'+(nt!=='усі' ? ' лише на полях точки «'+nt+'»' : '')+' за правилом плану: промерзла лише кірка до ~7 см і ґрунт не холодніше −3 °C. Деінде — промерзло глибше, ні.'}, (c.type==='h3' ? '🌙~' : '✗ / 🌙~')+(nt!=='усі' ? ' '+nt : ''));
       return st ? (st==='так'?'✓':st==='обмежено'?'~':'✗') : '—';
     },
-    plowSt: c => { const st=c.type==='h3'?c.b.plowSt:c.o.st; return st?'color:#fff;background:'+C[st]:''; }
+    plowSt: c => { const st=c.type==='h3'?c.b.plowSt:c.o.st;
+      if(st==='ні' && nightAt(c)) return 'color:#fff;background:'+(c.type==='h3' ? C['обмежено'] : 'linear-gradient(90deg,'+C['ні']+' 50%,'+C['обмежено']+' 50%)');
+      return st?'color:#fff;background:'+C[st]:''; }
   };
 
   // ── Будуємо таблицю ──────────────────────────────────────────────────────────
@@ -4007,7 +4027,7 @@ function planWeather(from, P){
     sw, hourlyNote,
     wxScroller(tb),
     gnotes.length ? el('div',{class:'note',style:'margin-top:6px'},'💧 '+gnotes.join(' · ')+'. Волога зерна — оцінка за погодою; межа косіння = база елеватора + 2 %.') : '',
-    el('div',{class:'note',style:'margin-top:4px'},'Оновлюється щодня ~06:00 і ~18:30'+(upd?' · останнє '+upd:'')+'. Середнє моделей ECMWF/ICON. Запас — продуктивна волога (понад в\'янення). Вузол кущіння — мін. t ґрунту 0–7 см (сніг уже врахований моделлю); колір — запас до загартованості (LT50) найвразливішого поля: жовтий ≤ 4°, помаранчевий ≤ 2°, червоний — мороз нижче LT50. Відлига — ≥ 3 дні вище +5 °C у грудні–лютому (втрата загартування). Випрівання — сніг ≥ 30 см на непромерзлому ґрунті. Льодяна кірка — дощ по мерзлому ґрунту з морозом слідом; небезпечна, якщо тримається понад 10–15 днів.'),
+    el('div',{class:'note',style:'margin-top:4px'},'Оранка: ✗ / 🌙~ — вдень ні (промерзла поверхнева кірка), уночі обмежено, якщо ґрунт не холодніше −3 °C; «захід/схід» — лише на полях цієї точки (так само рахує «План»). '+'Оновлюється щодня ~06:00 і ~18:30'+(upd?' · останнє '+upd:'')+'. Середнє моделей ECMWF/ICON. Запас — продуктивна волога (понад в\'янення). Вузол кущіння — мін. t ґрунту 0–7 см (сніг уже врахований моделлю); колір — запас до загартованості (LT50) найвразливішого поля: жовтий ≤ 4°, помаранчевий ≤ 2°, червоний — мороз нижче LT50. Відлига — ≥ 3 дні вище +5 °C у грудні–лютому (втрата загартування). Випрівання — сніг ≥ 30 см на непромерзлому ґрунті. Льодяна кірка — дощ по мерзлому ґрунту з морозом слідом; небезпечна, якщо тримається понад 10–15 днів.'),
     isD ? winterNote(D) : el('div',{class:'note',style:'margin-top:4px'},'Поля цього господарства ще не внесені — показано погоду й ґрунт у точці '+PTS.map(p=>nf(p.lat,3)+', '+nf(p.lon,3)).join('; ')+'. Волога зерна — оцінка за погодою в цій точці; стан озимини з\'явиться, коли додамо поля.'));
 }
 function winterNote(D){
