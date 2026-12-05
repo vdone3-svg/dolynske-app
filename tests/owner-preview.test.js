@@ -54,7 +54,7 @@ async function run(role, extra, fake, fn){
     await pg.evaluate(() => { location.hash = 'journal'; }); await pg.waitForTimeout(500);
     ok(!(await pg.isVisible('#jr-day-card')) && !(await pg.isVisible('#jr-card')) && await pg.isVisible('#zzr-card'), 'Журнал у Вови — лише ЗЗР');
     await pg.screenshot({path:require('os').tmpdir()+'/jr.png'});
-    await pg.evaluate(() => { location.hash = 'tasks'; }); await pg.waitForTimeout(300); ok(!ta.some(t => /^День$|Пальне|Склад|АКБ|Звіт дня|^Поля$|Гібриди/.test(t)) && (await pg.evaluate(() => TAB))==='tasks', 'вкладки Вови: '+ta.join(', '));
+    await pg.evaluate(() => { location.hash = 'tasks'; }); await pg.waitForTimeout(300); ok(!ta.some(t => /^День$|Пальне|Склад|Звіт дня|^Поля$|Гібриди/.test(t)) && (await pg.evaluate(() => TAB))==='tasks', 'вкладки Вови (з 05.12 — і 🔋 АКБ): '+ta.join(', ')); ok(ta.some(t => /АКБ/.test(t)), 'у Вови є 🔋 АКБ');
     ok((await pg.evaluate(() => document.documentElement.scrollWidth)) <= 391, 'сторінка не ширша за екран телефону'); await pg.screenshot({path:require('os').tmpdir()+'/pv.png'});
     await pg.click('#view-bar button'); await pg.waitForLoadState(); await pg.waitForFunction(() => /завантажено/.test((document.querySelector('#sync')||{}).textContent||''), null, {timeout:60000});
     ok(!(await pg.$('#view-bar')) && (await pg.$$eval('#tabs a', a => a.length))===tabsO, 'повернення до власника — усі вкладки ('+tabsO+')');
