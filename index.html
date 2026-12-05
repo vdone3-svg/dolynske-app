@@ -1358,7 +1358,7 @@ function toast(t){ const x = toastEl(); x.textContent = t; x.style.opacity = 1; 
 const toSerial = s => Math.round(Date.parse(s+'T00:00:00Z')/864e5) + 25569;
 const isoOf = n => { const d = dt(n); return d.y+'-'+String(d.m).padStart(2,'0')+'-'+String(d.d).padStart(2,'0'); };
 let ROLE = 'b', TAB = 'day', REAL_ROLE = 'b';   // REAL_ROLE — роль входу; ROLE — що показуємо (власник може дивитись «як Каріна / як Вова»)
-const APP_VER = '03.12g';
+const APP_VER = '03.12h';
 const TABS = [['report','📋 Звіт дня'],['tasks','🎯 Завдання'],['day','День'],['plan','План'],['map','Карта'],['scout','Огляди'],['agro','Агрозвіт'],['history','Історія поля'],['overview','Огляд'],['fields','Поля'],['inputs','Гібриди і ресурси'],['fuel','Пальне'],['tech','Техніка'],['batt','🔋 АКБ'],['stock','Склад'],['journal','Журнал'],['settings','Довідники']];
 function pushRow(sheet, obj){ const s = RAW[sheet]; s.r.push(s.h.map(h => obj[h] ?? null)); }
 function recompute(){ const keep = YEAR; MODEL = compute(RAW); if(MODEL.years.includes(keep)) YEAR = keep; }
@@ -5824,6 +5824,18 @@ async function wkMedia(t, k, files){
 function wkUpShow(key){ const n = document.querySelector('[data-wkup="'+CSS.escape(key)+'"]'); if(n){ n.textContent = WK.up[key] || ''; n.hidden = !WK.up[key]; } }
 function wkMediaRow(m, t, k){ return el('div', {class:'sc-phs', style:'margin:4px 0'}, m.map((x, i) => el('figure', {class:'sc-thw', style:'width:150px'}, x.kind==='video' ? videoTile(x) : photoImg(x.path),
   t ? capBox({...x}, async o => { try{ await wkSave(t, k, P => { const mm = [...(P.media || [])]; if(mm[i]) mm[i] = {...mm[i], machine:o.machine || null, caption:o.caption || null}; return {...P, media:mm}; }, 'підпис до фото «'+tskItemName(t, k)+'»'); toast('Підпис збережено'); }catch(e){ toast('Не збережено: '+e.message); } }) : capLine(x)))); }
+// пункт-таблиця по техніці (власник 03.12): c.table = 'fuel' (техніка з паливом) | 'mach' (уся), c.unit — напр. «см»; значення — progress[k].values {машина: число}
+function wkMachList(kind){ return (REF.mach || []).filter(m => kind!=='fuel' || (/^(ДП|Бензин)$/.test(m.fuel || '') && !/^(Інше|Авто працівника)$/.test(m.t || ''))).map(m => m.n); }
+function wkTable(t, c, canDo){
+  const P = wkP(t, c.k), V = P.values || {}, L = wkMachList(c.table), filled = L.filter(n => V[n]!=null && V[n]!=='').length, u = c.unit || '';
+  const rows = (canDo ? L : L.filter(n => V[n]!=null && V[n]!=='')).map(n => el('tr', {style:'border-top:1px solid var(--line)'}, el('td', {style:'padding:3px 8px 3px 0'}, n),
+    el('td', {style:'padding:3px 0'}, canDo ? el('input', {type:'number', inputmode:'decimal', step:'any', min:'0', value:V[n] ?? '', style:'width:90px', 'aria-label':n+', '+u,
+      on:{change:async ev => { const raw = ev.target.value.trim(), val = raw==='' ? null : +raw;
+        try{ await wkSave(t, c.k, x => { const vv = {...(x.values || {})}; if(val==null) delete vv[n]; else vv[n] = val; return {...x, values:vv}; }, c.t+': '+n+' '+(val==null ? '—' : val+' '+u)); }catch(e){ toast('Не збережено: '+e.message); } }}}) : el('b', {}, String(V[n]).replace('.', ','))),
+    el('td', {class:'note', style:'padding:3px 0 3px 6px'}, u)));
+  return el('div', {style:'margin:4px 0'}, el('div', {class:'note'}, '📏 Заповнено '+filled+' з '+L.length+(u ? ' ('+u+')' : '')+(canDo ? ' — порожнє лишайте, якщо машини немає' : '')),
+    rows.length ? el('table', {style:'border-collapse:collapse;font-size:14px'}, rows) : '');
+}
 function wkItem(t, c, i, canDo){
   const P = wkP(t, c.k), key = t.id+'|'+c.k, m = P.media || [];
   const inp = el('input', {type:'file', accept:'image/*,video/*', multiple:'', hidden:'', on:{change:ev => { const fs = [...ev.target.files]; ev.target.value = ''; if(fs.length) wkMedia(t, c.k, fs); }}});
@@ -5836,6 +5848,7 @@ function wkItem(t, c, i, canDo){
       el('div', {style:P.done ? 'color:var(--good);font-weight:600' : 'font-weight:600'}, (P.done && canDo ? '✅ ' : '')+c.t),
       c.how ? el('div', {class:'note'}, c.how) : '',
       P.done && P.at ? el('div', {class:'note'}, 'зроблено '+P.at.slice(8, 10)+'.'+P.at.slice(5, 7)+' '+P.at.slice(11, 16)+(P.by && !canDo ? ' · '+P.by : '')) : '')),
+    c.table ? wkTable(t, c, canDo) : '',
     m.length ? wkMediaRow(m, canDo ? t : null, c.k) : '',
     P.comment && !canDo ? el('div', {}, '✍ '+P.comment) : '',
     el('div', WK.up[key] ? {class:'note', 'data-wkup':key, style:'color:var(--accent)'} : {class:'note', 'data-wkup':key, hidden:'', style:'color:var(--accent)'}, WK.up[key] || ''),
@@ -5947,15 +5960,16 @@ function ivSection(){
 // --- форма власника «🧰 Завдання Вові» (03.12): назва, дата, пункти рядками (можна надиктувати клавіатурою iPhone), шаблони ref/work_templates.json
 const WKF = {open:false, title:'', due:'', note:'', text:'', tpl:null};
 async function wkTemplates(force){ if(WKF.tpl && !force) return WKF.tpl; try{ WKF.tpl = (await getJSON('ref/work_templates.json')) || {kind:'work_templates', items:[]}; }catch(e){ WKF.tpl = {kind:'work_templates', items:[]}; } return WKF.tpl; }
-const wkLines = s => s.split(/\n+/).map(x => x.replace(/^\s*(\d+[.)]|[-–•*✓☐])\s*/, '').trim()).filter(Boolean);
+const wkLines = s => s.split(/\n+/).map(x => x.replace(/^\s*(\d+[.)]|[-–•*✓☐])\s*/, '').trim()).filter(Boolean);   // рядок з «📏» на початку — пункт-таблиця по техніці (одиниця в дужках у кінці, типово см)
 function wkNewForm(){
   if(!WKF.open) return el('button', {class:'btn primary', onclick:() => { const d = addDays(isoToday(), 1); Object.assign(WKF, {open:true, title:'Завдання на '+dmy(d), due:d, note:'', text:''}); renderTasks(); wkTemplates().then(() => WKF.open && renderTasks()); }}, '🧰 Завдання Вові');
   const T = (WKF.tpl || {}).items || [], n = wkLines(WKF.text).length;
-  const ta = el('textarea', {rows:8, placeholder:'Кожен пункт — з нового рядка.\nМожна надиктувати: мікрофон на клавіатурі iPhone.', style:'width:100%', on:{input:ev => { WKF.text = ev.target.value; const c = document.getElementById('wkf-n'); if(c) c.textContent = wkLines(WKF.text).length+' пунктів'; }}}, WKF.text);
+  const ta = el('textarea', {rows:8, placeholder:'Кожен пункт — з нового рядка.\nМожна надиктувати: мікрофон на клавіатурі iPhone.\n📏 на початку рядка — таблиця по техніці, напр. «📏 Замір пального в баках (см)»', style:'width:100%', on:{input:ev => { WKF.text = ev.target.value; const c = document.getElementById('wkf-n'); if(c) c.textContent = wkLines(WKF.text).length+' пунктів'; }}}, WKF.text);
   const make = status => { const items = wkLines(WKF.text); if(!items.length){ toast('Додайте хоча б один пункт'); return null; }
     const id = 'w-'+(WKF.due || isoToday()).replace(/-/g, '')+'-'+Math.random().toString(36).slice(2, 6);
     return {kind:'task', v:1, type:'work', id, key:'work', status, created:isoNow(), by:'власник', farm:'dolynske', field:null, season:null, level:'warn',
-      title:WKF.title.trim() || 'Завдання', why:'', decision:'', note:WKF.note.trim(), checklist:items.map((t, i) => ({k:'p'+(i+1), t, how:''})), branches:[],
+      title:WKF.title.trim() || 'Завдання', why:'', decision:'', note:WKF.note.trim(), checklist:items.map((t, i) => { const mm = /^📏\s*/.test(t), u = mm && (t.match(/\(([^)]{1,6})\)\s*$/) || [])[1];
+        return {k:'p'+(i+1), t:mm ? t.replace(/^📏\s*/, '') : t, how:'', ...(mm ? {table:'fuel', unit:u || 'см'} : {})}; }), branches:[],
       due:WKF.due || null, point:null, trigger:null, progress:{}, history:[], ...(status==='open' ? {sent:isoNow()} : {})}; };
   const go = async (ev, status) => { const t = make(status); if(!t) return; ev.target.disabled = true;
     try{ await tskSave(t, {}, status==='open' ? 'створено й відправлено керуючому' : 'чернетка створена'); WKF.open = false; WKF.text = ''; toast(status==='open' ? 'Відправлено Вові' : 'Чернетку збережено'); renderTasks(); }
@@ -6001,8 +6015,10 @@ function tskCardO(t){
     const inp = (lbl, k, area) => el('label', {class:'sc-f'}, el('span', {class:'note'}, lbl), el(area ? 'textarea' : 'input', {rows:2, value:E[k] || '', on:{input:ev => E[k] = ev.target.value}}));
     box.append(inp('Заголовок', 'title'), inp('Від цього залежить (рішення)', 'decision', true), inp('Примітка агроному', 'note', true),
       el('label', {class:'sc-f'}, el('span', {class:'note'}, 'Строк'), el('input', {type:'date', value:E.due || '', on:{change:ev => E.due = ev.target.value}})),
-      el('div', {class:'note'}, 'Що зняти:'), ...E.checklist.map((c, i) => el('div', {class:'toolbar', style:'margin:2px 0'},
-        el('input', {value:c.t, style:'flex:1', on:{input:ev => c.t = ev.target.value}}), el('button', {class:'btn small ghost', onclick:() => { E.checklist.splice(i, 1); renderTasks(); }}, '✕'))),
+      el('div', {class:'note'}, isWork(t) ? 'Пункти (📏 — таблиця по техніці з паливом, значення в см):' : 'Що зняти:'), ...E.checklist.map((c, i) => el('div', {class:'toolbar', style:'margin:2px 0'},
+        el('input', {value:c.t, style:'flex:1', on:{input:ev => c.t = ev.target.value}}),
+        isWork(t) ? el('button', {class:'btn small'+(c.table ? ' primary' : ' ghost'), title:'Таблиця по техніці: Вова вписує значення по кожній машині', onclick:() => { if(c.table){ delete c.table; delete c.unit; } else { c.table = 'fuel'; c.unit = 'см'; } renderTasks(); }}, '📏'+(c.table ? ' '+c.unit : '')) : '',
+        el('button', {class:'btn small ghost', onclick:() => { E.checklist.splice(i, 1); renderTasks(); }}, '✕'))),
       el('button', {class:'btn small ghost', onclick:() => { E.checklist.push({k:'x'+Date.now().toString(36), t:'', how:''}); renderTasks(); }}, '+ пункт'),
       el('div', {class:'toolbar', style:'margin:6px 0 0'},
         el('button', {class:'btn primary', onclick:async ev => { ev.target.disabled = true; const {title, decision, note, due} = E, checklist = E.checklist.filter(c => c.t.trim());
