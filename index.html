@@ -1358,7 +1358,7 @@ function toast(t){ const x = toastEl(); x.textContent = t; x.style.opacity = 1; 
 const toSerial = s => Math.round(Date.parse(s+'T00:00:00Z')/864e5) + 25569;
 const isoOf = n => { const d = dt(n); return d.y+'-'+String(d.m).padStart(2,'0')+'-'+String(d.d).padStart(2,'0'); };
 let ROLE = 'b', TAB = 'day', REAL_ROLE = 'b';   // REAL_ROLE — роль входу; ROLE — що показуємо (власник може дивитись «як Каріна / як Вова»)
-const APP_VER = '05.12b';
+const APP_VER = '05.12c';
 const TABS = [['report','📋 Звіт дня'],['tasks','🎯 Завдання'],['day','День'],['plan','План'],['map','Карта'],['scout','Огляди'],['agro','Агрозвіт'],['history','Історія поля'],['overview','Огляд'],['fields','Поля'],['inputs','Гібриди і ресурси'],['fuel','Пальне'],['tech','Техніка'],['batt','🔋 АКБ'],['stock','Склад'],['journal','Журнал'],['settings','Довідники']];
 function pushRow(sheet, obj){ const s = RAW[sheet]; s.r.push(s.h.map(h => obj[h] ?? null)); }
 function recompute(){ const keep = YEAR; MODEL = compute(RAW); if(MODEL.years.includes(keep)) YEAR = keep; }
@@ -2497,53 +2497,29 @@ const BATT_TYPES = ['6СТ-190','6СТ-140','6СТ-100','6СТ-77','6СТ-60','6
 const BATT_BRANDS = ['Varta','Bosch','Ista','Forse','A-Mega','Westa','Mutlu','Exide','Yuasa','Topla'];
 
 // --- Розпізнавання АКБ по фото через Claude Vision API ---
+// розпізнавання АКБ з фото через сервер (05.12): фото → media/, запит ai/batt_req/<id>.json → workflow batt.yml (ключ лише в GitHub Secrets, облік витрат) → результат у тому ж файлі
 async function recognizeBattFromPhoto(){
-  const apiKey = LS.get('dl_anthropic_key');
-  if(!apiKey){ toast('⚠️ Вкажіть Anthropic API ключ у Довідниках'); return null; }
-
   return new Promise((resolve) => {
     const inp = document.createElement('input');
     inp.type = 'file'; inp.accept = 'image/*'; inp.capture = 'environment';
     inp.addEventListener('change', async () => {
       const file = inp.files[0]; if(!file){ resolve(null); return; }
-      const toastId = toast('🔍 Розпізнаю АКБ…', 15000);
-      try {
-        const reader = new FileReader();
-        reader.onload = async (e) => {
-          const b64 = e.target.result.split(',')[1];
-          const mediaType = file.type || 'image/jpeg';
-          const resp = await fetch('https://api.anthropic.com/v1/messages', {
-            method: 'POST',
-            headers: {
-              'x-api-key': apiKey,
-              'anthropic-version': '2023-06-01',
-              'content-type': 'application/json'
-            },
-            body: JSON.stringify({
-              model: 'claude-haiku-4-5',
-              max_tokens: 256,
-              messages: [{
-                role: 'user',
-                content: [
-                  { type: 'image', source: { type: 'base64', media_type: mediaType, data: b64 } },
-                  { type: 'text', text: 'Це фото акумулятора (АКБ). Визнач тип, бренд, ємність і пусковий струм (CCA). Відповідь ТІЛЬКИ у форматі JSON без пояснень:\n{"type":"6СТ-190","brand":"Topla","capacity":190,"cca":1200}\nЯкщо щось не видно — порожній рядок або 0.' }
-                ]
-              }]
-            })
-          });
-          if(!resp.ok) throw new Error('API: '+resp.status);
-          const data = await resp.json();
-          const text = data.content?.[0]?.text || '';
-          const match = text.match(/\{[\s\S]*?\}/);
-          if(!match) throw new Error('Не вдалося розпізнати');
-          const result = JSON.parse(match[0]);
-          resolve(result);
-        };
-        reader.readAsDataURL(file);
-      } catch(e) {
-        toast('Помилка розпізнавання: '+e.message);
-        resolve(null);
-      }
+      try{
+        toast('📤 Відправляю фото…', 15000);
+        const {blob} = await shrink(file), y = isoNow().slice(0, 4), id = 'b-'+isoNow().slice(0, 19).replace(/[-:T]/g, '')+'-'+Math.random().toString(36).slice(2, 6);
+        const ph = 'media/'+y+'/'+id+'.jpg', rq = 'ai/batt_req/'+id+'.json';
+        await putBin(ph, blob, 'АКБ: фото для розпізнавання');
+        await putJSON(rq, {kind:'batt_req', id, photo:ph, at:isoNow(), by:whoName(), status:'pending'}, 'АКБ: розпізнати фото');
+        toast('🔍 Розпізнаю на сервері — зазвичай 1–2 хв, форму не закривайте', 150000);
+        const t0 = Date.now();
+        while(Date.now() - t0 < 240e3){
+          await new Promise(z => setTimeout(z, 6000));
+          let d = null; try{ const t = await gh('contents/'+enc(rq)+'?ref='+GH.branch+'&t='+Date.now(), {raw:true}); d = t ? JSON.parse(t) : null; }catch(e){}
+          if(d && d.status==='done'){ resolve(d.result || null); return; }
+          if(d && d.status==='error'){ toast('Не розпізнано: '+(d.error || 'помилка')+' — заповніть поля вручну'); resolve(null); return; }
+        }
+        toast('Розпізнавання затримується — заповніть поля вручну'); resolve(null);
+      }catch(e){ toast('Помилка розпізнавання: '+e.message); resolve(null); }
     });
     inp.click();
   });
