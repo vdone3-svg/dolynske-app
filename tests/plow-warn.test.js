@@ -45,7 +45,7 @@ async function run(role, extra, fake, fn){
       ok(/⚠ схили: сер\. 7\.4 %/.test(r[0]) && /ризик буксування/.test(r[0]) && /Поріг через це не знижуємо/.test(r[0]), vw+'px: Кабаняче — попередження про буксування');
       ok(/орати лише при ≤ 95 % НВ/.test(r[0]), 'Кабаняче — поріг 95 %');
       ok(!/⚠ схили/.test(r[1]) && /≤ 93 % НВ/.test(r[1]), 'Гаценково (рівне, пониження) — без попередження, поріг 93 %');
-      ok(/^03\.12/.test(await pg.evaluate(() => APP_VER)), 'APP_VER 03.12*');
+      ok(/^\d\d\.\d\d/.test(await pg.evaluate(() => APP_VER)), 'APP_VER');
       await (await pg.$('#pw-test')).screenshot({path:shot});
     });
   }

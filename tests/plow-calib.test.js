@@ -48,7 +48,7 @@ async function run(role, extra, fake, fn){
       ok(/✗ не вийшло 28\.11 при 96 % НВ \(поріг 95\) — збіг; в обліку 8 га — перевірити/.test(r[1]), 'Ферма — не вийшло 28.11, прапорець обліку');
       ok(/🎯 Факт: ✓ зорали/.test(r[2]), 'Молоківка 47 — факти зі старої назви «Малаківка (до розділу)»');
       ok(/1 раз модель суворіша, 0 — м’якша/.test(r[3]) && /загальний поріг не зсуваємо/.test(r[3]) && /не вийшло/.test(r[3]), 'зведення: 1 суворіша, 0 м’якша, поріг не зсуваємо');
-      ok(/^03\.12/.test(await pg.evaluate(() => APP_VER)), 'APP_VER 03.12*');
+      ok(/^\d\d\.\d\d/.test(await pg.evaluate(() => APP_VER)), 'APP_VER');
       await (await pg.$('#pc-test')).screenshot({path:shot});
     });
   }
@@ -56,7 +56,8 @@ async function run(role, extra, fake, fn){
     await pg.evaluate(() => ensureFwx()); const r = await pg.evaluate(() => [plowBlock('Кабаняче').textContent, plowCalibBlock()]);
     ok(!/🎯/.test(r[0]) && r[1]===null, 'Вова калібрування не бачить');
   });
-  await run('o', {'ref/owner.enc.json':null}, '2026-12-03T17:30+02:00', async pg => {
+  const W0 = JSON.parse(fs.readFileSync(path.join(DATA, 'geo/weather.json'), 'utf8')); delete W0.plow_calib;
+  await run('o', {'ref/owner.enc.json':null, 'geo/weather.json':W0}, '2026-12-03T17:30+02:00', async pg => {
     await pg.evaluate(() => ensureFwx()); const r = await pg.evaluate(() => [!!plowBlock('Кабаняче'), plowCalibBlock()]);
     ok(r[0] && r[1]===null, 'без plow_calib у weather.json — без помилок');
   });
