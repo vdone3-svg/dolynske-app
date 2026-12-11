@@ -39,26 +39,28 @@ async function run(role, extra, fake, fn){
   await run('k', {}, '2026-12-12T15:00:00+02:00', async (pg) => {
     await pg.evaluate(() => { location.hash = 'day'; }); await pg.waitForTimeout(1200);
     ok(await pg.isVisible('#bar-box'), 'у «Дні» є блок «🛢 Бочка зимового ДП»');
-    const dp0 = await pg.evaluate(() => (MODEL.stock.find(s => s.m==='ДП') || {}).bal);
+    const dp0 = await pg.evaluate(() => (MODEL.stock.find(s => s.m==='ДП') || {}).bal), B0 = await pg.evaluate(() => ({...MODEL.barrel}));   // у реальних даних бочка вже може бути (05.12: 200 л)
     await pg.fill('#bar-in', '200'); await pg.fill('#bar-add', '10'); await pg.press('#bar-add', 'Tab');
     await pg.click('#add-bar'); await pg.waitForTimeout(200);
     await pg.fill('#bar-list input[aria-label="Техніка з бочки"]', 'Deutz великий'); await pg.press('#bar-list input[aria-label="Техніка з бочки"]', 'Tab');
     await pg.fill('#bar-list input[aria-label="Літрів з бочки"]', '60'); await pg.press('#bar-list input[aria-label="Літрів з бочки"]', 'Tab'); await pg.waitForTimeout(300);
-    ok(/У бочці: 150/.test(await pg.textContent('#bar-calc')), 'до збереження: «У бочці: 150 л» — '+await pg.textContent('#bar-calc'));
+    ok(new RegExp('У бочці: '+(B0.bal + 150)).test(await pg.textContent('#bar-calc')), 'до збереження: «У бочці: '+(B0.bal + 150)+' л» — '+await pg.textContent('#bar-calc'));
     const doc = await pg.evaluate(() => buildDayDoc()), C = doc.fuel.cells;
     ok(C.some(c => c[0]==='Бочка зимове ДП' && c[1]==='Залито ДП з баків' && c[2]===200) && C.some(c => c[1]==='Добавка' && c[2]===10), 'клітинки: залито 200, добавка 10');
     ok(C.some(c => c[0]==='ДП' && c[1]==='Deutz великий' && c[2]===60) && C.some(c => c[1]==='Видано з бочки' && c[2]===60), 'заправка з бочки: 60 л на Deutz великий + «Видано з бочки»');
     ok(await pg.evaluate(() => dayTotals().dp) >= 60, 'ДП за день враховує заправку з бочки');
     const r = await pg.evaluate(d => { DOCS['days/2026/2026-12-12.json'] = d; rebuild(); return {b:MODEL.barrel, dp:(MODEL.stock.find(s => s.m==='ДП') || {}).bal, f:MODEL.FP.fuel.filter(f => f.d.n===toSerial('2026-12-12') && f.m==='Deutz великий').map(f => f.l)}; }, doc);
-    ok(r.b.in===200 && r.b.add===10 && r.b.out===60 && r.b.bal===150, 'бочка: 200 + 10 − 60 = 150 л');
+    ok(r.b.in===B0.in + 200 && r.b.add===B0.add + 10 && r.b.out===B0.out + 60 && r.b.bal===B0.bal + 150, 'бочка: +200 + 10 − 60 = +150 л (було '+B0.bal+')');
     ok(r.f.join()==='60', 'Deutz великий: 60 л у журналі пального (на машину)');
     ok(dp0==null || Math.abs((dp0 - r.dp) - 200) < 0.01, 'баки ДП: −200 (лише залито в бочку, без подвійного списання) — було '+dp0+', стало '+r.dp);
     await pg.evaluate(() => { location.hash = 'fuel'; }); await pg.waitForTimeout(800);
     await pg.selectOption('#fuel-month', '202612'); await pg.waitForTimeout(500);
     const ft = await pg.textContent('#pane-fuel');
-    ok(/В бочку з баків/.test(ft) && /З бочки на техніку/.test(ft) && /Бочка зимове ДП — залишок\s*150/.test(ft), '«Пальне»: колонки бочки й залишок 150 л');
+    const r05 = await pg.evaluate(() => [...document.querySelectorAll('#fuel-table tbody tr')].map(tr => tr.textContent).find(x => x.startsWith('05.12')) || '');
+    ok(/4\.5/.test(r05) && /0\.5\s*л/.test(await pg.textContent('#fuel-table')) , '0,5 л паяльній лампі 05.12 видно як «0.5» (бензин «Різне» 4.5), не «1»: '+r05.slice(0, 80));
+    ok(/В бочку з баків/.test(ft) && /З бочки на техніку/.test(ft) && new RegExp('Бочка зимове ДП — залишок\\s*'+(B0.bal + 150)).test(ft), '«Пальне»: колонки бочки й залишок '+(B0.bal + 150)+' л');
     await pg.evaluate(() => { location.hash = 'stock'; }); await pg.waitForTimeout(800);
-    ok(/Бочка зимове ДП\s*150/.test(await pg.textContent('#stock-tiles')), '«Склад»: плитка «🛢 Бочка зимове ДП 150 л»');
+    ok(new RegExp('Бочка зимове ДП\\s*'+(B0.bal + 150)).test(await pg.textContent('#stock-tiles')), '«Склад»: плитка «🛢 Бочка зимове ДП '+(B0.bal + 150)+' л»');
   });
   console.log(bad ? 'НЕ ПРОЙДЕНО: '+bad : 'УСЕ ПРОЙДЕНО'); process.exit(bad ? 1 : 0);
 })().catch(e => { console.log('ERR', e.message); process.exit(2); });
