@@ -512,6 +512,7 @@ dialog.sc-full{padding:0;border:none;background:transparent;max-width:96vw}dialo
           <div><label class="note" for="inv-n">№ накладної</label><input id="inv-n"></div><div><label class="note" for="inv-s">Постачальник</label><input id="inv-s"></div></div>
         <div class="list" id="inv-lines"></div><div style="display:flex;gap:6px"><button class="btn small" id="inv-addline">+ Рядок</button><button class="btn primary" id="inv-save">Провести</button></div></section>
     </div>
+    <section class="card" id="sup-card"><h2>📦 Постачання ЗЗР, добрив, насіння</h2><div id="sup-body"></div></section>
   </main>
 
   <!-- ЖУРНАЛ -->
@@ -781,7 +782,7 @@ function compute(raw){
     sk.filter(s => s.m===m && after(s) && s.t!=='Початковий залишок').forEach(s => { bal += KPLUS.has(s.t) ? s.q : -s.q; });
     bal -= d3.sum(appl.filter(a => a.mat===m && after(a)), a => a.q);
     if(mm.cat==='ПММ') bal -= d3.sum(fuel.filter(f => f.ft===m && after(f)), f => f.l);
-    return {m, cat:mm.cat, u:mm.u, inv:true, bal, used, d0};
+    return {m, cat:mm.cat, u:mm.u, inv:true, bal, used, d0, first:!inv.length && !dip};
   });
   M.warn = warn;
   M.lastDate = d3.max([...works, ...fuel, ...appl, ...harv].map(x => x.d.n));
@@ -1309,7 +1310,7 @@ function renderStock(){
   MODEL.stock.filter(s => s.cat==='ПММ' && s.inv).forEach(s => box.append(el('div', {}, el('span', {}, s.m+' (за обліком)'), el('b', {}, nf(s.bal, fmt0)+' л'), el('span', {}, 'від '+dateTxt(s.d0)))));
   const noinv = MODEL.stock.filter(s => !s.inv && s.used > 0).length;
   box.append(el('div', {}, el('span', {}, 'ЗЗР, добрива, насіння'), el('b', {}, String(noinv)), el('span', {}, noinv ? 'матеріалів без інвентаризації' : 'усі з інвентаризацією')));
-  document.getElementById('stock-note').textContent = 'Залишок зерна = початковий залишок + надійшло з поля − відвантаження − видачі. Залишки ЗЗР, добрив і насіння з’являться, коли в «Склад» буде внесено інвентаризацію.';
+  document.getElementById('stock-note').textContent = 'Залишок зерна = початковий залишок + надійшло з поля − відвантаження − видачі. Залишки ЗЗР, добрив і насіння рахуються від інвентаризації, а без неї — від першого постачання: постачання − внесено на поля після нього.';
 }
 function renderQA(){
   const w = MODEL.warn, box = document.getElementById('qa'); box.replaceChildren();
@@ -1358,7 +1359,7 @@ function toast(t){ const x = toastEl(); x.textContent = t; x.style.opacity = 1; 
 const toSerial = s => Math.round(Date.parse(s+'T00:00:00Z')/864e5) + 25569;
 const isoOf = n => { const d = dt(n); return d.y+'-'+String(d.m).padStart(2,'0')+'-'+String(d.d).padStart(2,'0'); };
 let ROLE = 'b', TAB = 'day', REAL_ROLE = 'b';   // REAL_ROLE — роль входу; ROLE — що показуємо (власник може дивитись «як Каріна / як Вова»)
-const APP_VER = '11.12';
+const APP_VER = '11.12a';
 const TABS = [['report','📋 Звіт дня'],['tasks','🎯 Завдання'],['day','День'],['plan','План'],['map','Карта'],['scout','Огляди'],['agro','Агрозвіт'],['history','Історія поля'],['overview','Огляд'],['fields','Поля'],['inputs','Гібриди і ресурси'],['fuel','Пальне'],['tech','Техніка'],['batt','🔋 АКБ'],['stock','Склад'],['journal','Журнал'],['settings','Довідники']];
 function pushRow(sheet, obj){ const s = RAW[sheet]; s.r.push(s.h.map(h => obj[h] ?? null)); }
 function recompute(){ const keep = YEAR; MODEL = compute(RAW); if(MODEL.years.includes(keep)) YEAR = keep; }
@@ -1380,7 +1381,7 @@ function renderAll(){
   renderYears();
   ({day:renderDay, overview:() => { renderCrops(); renderYoY(); renderFuelMonthly(); renderMachines(); renderQA(); },
     fields:() => { renderFields(); renderFieldCard(); }, plan:renderPlan, tasks:renderTasks, report:renderReport, history:renderHistory, map:renderMap, scout:renderScouts, agro:renderAgro, inputs:() => { renderHybrids(); renderInputs(); renderTpl(); },
-    fuel:renderFuelTable, tech:renderTech, batt:renderBatt, stock:() => { renderStock(); renderStockTable(); renderInvLines(); }, journal:() => { if(ROLE==='a'){ $('#jr-card').hidden = true; $('#jr-day-card').hidden = true; $('#zzr-card').hidden = false; renderZzr(); return; } renderJournal(); renderZzr(); }, settings:() => { renderSettings(); renderAnthropicKeyBlock(); }})[TAB]();
+    fuel:renderFuelTable, tech:renderTech, batt:renderBatt, stock:() => { renderStock(); renderStockTable(); renderInvLines(); renderSup(); }, journal:() => { if(ROLE==='a'){ $('#jr-card').hidden = true; $('#jr-day-card').hidden = true; $('#zzr-card').hidden = false; renderZzr(); return; } renderJournal(); renderZzr(); }, settings:() => { renderSettings(); renderAnthropicKeyBlock(); }})[TAB]();
 }
 function markRot(){ $('#rot-save').classList.add('primary'); $('#rot-save').textContent = 'Зберегти сівозміну *'; }
 $('#btn-xlsx').addEventListener('click', () => toast('У робочій версії тут завантажиться «Загальний_звіт_Долинське.xlsx» з усіма внесеними днями'));
@@ -3051,7 +3052,7 @@ function renderStockTable(){
   const cat = $('#st-cat').value; const rows = MODEL.stock.filter(s => s.cat===cat).sort((a,b) => (b.used||0)-(a.used||0));
   $('#st-table').replaceChildren(el('thead', {}, el('tr', {}, ['Матеріал','Залишок','Дата відліку','Внесено на поля за весь час','Статус'].map((h,i) => el('th', {class:i===0||i===4?'l':''}, h)))),
     el('tbody', {}, rows.map(s => el('tr', {}, el('td', {class:'l'}, s.m), el('td', {}, s.inv ? nf(s.bal, s.u==='кг' ? fmt0 : fmt1)+' '+s.u : '—'), el('td', {}, s.inv ? dateTxt(s.d0) : '—'),
-      el('td', {}, s.used ? nf(s.used, fmt1)+' '+s.u : ''), el('td', {class:'l'}, s.inv ? (s.bal < 0 ? el('span', {class:'pill bad'}, 'від\'ємний') : el('span', {class:'pill ok'}, 'облік')) : el('span', {class:'pill'}, 'внесіть інвентаризацію'))))));
+      el('td', {}, s.used ? nf(s.used, fmt1)+' '+s.u : ''), el('td', {class:'l'}, s.inv ? (s.bal < 0 ? el('span', {class:'pill bad'}, 'від\'ємний') : el('span', {class:'pill ok'}, s.first ? 'від 1-го постачання' : 'облік')) : el('span', {class:'pill'}, 'немає постачань'))))));
 }
 $('#st-cat').addEventListener('change', renderStockTable);
 let INV = [{m:'', q:''}];
@@ -3062,6 +3063,84 @@ $('#inv-addline').addEventListener('click', () => { INV.push({m:'', q:''}); rend
 $('#inv-save').addEventListener('click', () => { const ok = INV.filter(l => l.m && +l.q); if(!ok.length){ toast('Додайте хоча б один матеріал з кількістю'); return; }
   saveEvent({'Склад': ok.map(l => ({'Дата':toSerial(DAY), 'Тип руху':$('#inv-type').value, 'Матеріал':l.m, 'Кількість':+l.q, 'Постачальник / контрагент':$('#inv-s').value, '№ накладної':$('#inv-n').value}))}, 'склад')
     .then(() => { INV = [{m:'', q:''}]; renderAll(); toast('Проведено й збережено: '+ok.length+' позицій'); }); });
+
+// ---------- ПОСТАЧАННЯ (11.12, власник): проміжні постачання ЗЗР, добрив, насіння — вносять Карина і власник.
+// Подія events/… з rows {'Склад': рядки «Прихід» (+ 'Фото накладної'), 'Д_Матеріали': новий матеріал}. Ціна — лише у власника (Карина цін не бачить і не вносить).
+// Без інвентаризації залишок рахується від першого постачання (compute: d0 = перший рух).
+const SUP_CATS = ['ЗЗР', 'Добриво', 'Насіння', 'Масла'], SUP_UNITS = ['л', 'кг', 'п.о.', 'шт'];
+const SUP = {open:false, d:'', s:'', n:'', lines:[], photos:[], busy:false, msg:''};
+const supMats = () => { const m = new Map(); rowsOf(RAW || {}, 'Д_Матеріали').forEach(r => { const n = str(r['Матеріал']); if(n && SUP_CATS.includes(str(r['Категорія']))) m.set(n, {cat:str(r['Категорія']), u:str(r['Одиниця'])}); }); return m; };
+const supLine = () => ({m:'', q:'', price:'', cat:'ЗЗР', u:'л'});
+function supRecent(){
+  const rows = rowsOf(RAW || {}, 'Склад').filter(r => str(r['Тип руху'])==='Прихід'), M = supMats(), g = new Map();
+  rows.forEach(r => { const k = [num(r['Дата']), str(r['Постачальник / контрагент']), str(r['№ накладної'])].join('|'); if(!g.has(k)) g.set(k, []); g.get(k).push(r); });
+  return [...g.entries()].map(([k, L]) => ({d:dt(L[0]['Дата']), s:str(L[0]['Постачальник / контрагент']), n:str(L[0]['№ накладної']), L, M,
+    ph:[...new Set(L.flatMap(r => String(r['Фото накладної'] || '').split(';').map(x => x.trim()).filter(Boolean)))]})).filter(x => x.d).sort((a, b) => b.d.n - a.d.n).slice(0, 15);
+}
+function renderSup(){
+  const box = $('#sup-body'); if(!box) return; const card = $('#sup-card'); card.hidden = !(ROLE==='o' || ROLE==='k'); if(card.hidden) return;
+  const own = ROLE==='o', M = supMats(), out = [];
+  out.push(el('div', {class:'note', style:'margin-bottom:6px'}, 'Дрібні й проміжні постачання протягом сезону. Новий препарат чи добриво можна додати прямо тут — він з’явиться в списках і на складі.'));
+  if(!SUP.open) out.push(el('button', {class:'btn primary', onclick:() => { Object.assign(SUP, {open:true, d:isoToday(), s:'', n:'', lines:[supLine()], photos:[], msg:''}); renderSup(); }}, '+ Нове постачання'));
+  else {
+    const sups = [...new Set(rowsOf(RAW || {}, 'Склад').map(r => str(r['Постачальник / контрагент'])).filter(x => x && x!=='Топило'))].sort();
+    const inp = el('input', {type:'file', accept:'image/*', multiple:'', hidden:'', on:{change:async ev => { const fs = [...ev.target.files]; ev.target.value = '';
+      for(const f of fs) try{ const {blob, w, h} = await shrink(f); SUP.photos.push({blob, url:URL.createObjectURL(blob), w, h}); }catch(e){ toast(e.message); } renderSup(); }}});
+    out.push(el('div', {style:'display:grid;gap:8px;border-left:3px solid var(--accent);padding-left:10px'},
+      el('div', {class:'line'}, el('div', {}, el('label', {class:'note'}, 'Дата постачання'), el('input', {type:'date', value:SUP.d, max:isoToday(), on:{change:ev => SUP.d = ev.target.value}})),
+        el('div', {}, el('label', {class:'note'}, 'Постачальник'), el('input', {list:'dl-sup', value:SUP.s, on:{input:ev => SUP.s = ev.target.value}}), el('datalist', {id:'dl-sup'}, sups.map(x => el('option', {value:x})))),
+        el('div', {}, el('label', {class:'note'}, '№ накладної'), el('input', {value:SUP.n, on:{input:ev => SUP.n = ev.target.value}}))),
+      el('datalist', {id:'dl-supm'}, [...M.keys()].sort((a, b) => a.localeCompare(b, 'uk')).map(x => el('option', {value:x}, M.get(x).cat))),
+      ...SUP.lines.map((l, i) => { const k = M.get(l.m.trim()), isNew = l.m.trim() && !k, u = k ? k.u : l.u;
+        return el('div', {style:'border-top:1px solid var(--line);padding-top:6px'}, el('div', {class:'line'},
+          el('div', {style:'flex:2;min-width:180px'}, el('label', {class:'note'}, 'Матеріал'), el('input', {list:'dl-supm', value:l.m, placeholder:'почніть вводити назву', on:{change:ev => { const was = l.m; l.m = ev.target.value.trim(); if(l.m===was) return; renderSup(); const q = document.querySelector('[data-supq="'+i+'"]'); if(q && !l.q) q.focus(); }}})),
+          el('div', {}, el('label', {class:'note'}, 'Кількість, '+u), el('input', {type:'number', inputmode:'decimal', step:'any', min:'0', value:l.q, 'data-supq':String(i), on:{input:ev => { l.q = ev.target.value; supSums(); }}})),
+          own ? el('div', {}, el('label', {class:'note'}, 'Ціна за '+u+', грн'), el('input', {type:'number', inputmode:'decimal', step:'any', min:'0', value:l.price, on:{input:ev => { l.price = ev.target.value; supSums(); }}})) : '',
+          el('div', {style:'align-self:end'}, el('button', {class:'btn small ghost', 'aria-label':'Прибрати рядок', onclick:() => { SUP.lines.splice(i, 1); if(!SUP.lines.length) SUP.lines.push(supLine()); renderSup(); }}, '✕'))),
+          k ? el('div', {class:'note'}, k.cat+' · '+k.u, own ? el('span', {'data-supsum':String(i)}) : '') : own ? el('div', {class:'note'}, el('span', {'data-supsum':String(i)})) : '',
+          isNew ? el('div', {class:'toolbar', style:'margin:4px 0 0;gap:6px'}, el('span', {class:'pill', style:'color:var(--warn)'}, 'новий матеріал'),
+            el('select', {'aria-label':'Категорія', on:{change:ev => { l.cat = ev.target.value; if(l.cat==='Насіння' && l.u==='л') l.u = 'п.о.'; renderSup(); }}}, SUP_CATS.map(c => el('option', c===l.cat ? {selected:''} : {}, c))),
+            el('select', {'aria-label':'Одиниця', on:{change:ev => { l.u = ev.target.value; renderSup(); }}}, SUP_UNITS.map(x => el('option', x===l.u ? {selected:''} : {}, x)))) : ''); }),
+      el('div', {}, el('button', {class:'btn small', onclick:() => { SUP.lines.push(supLine()); renderSup(); }}, '+ Рядок')),
+      el('div', {class:'toolbar', style:'margin:0;gap:6px'}, el('button', {class:'btn', onclick:() => inp.click()}, '📷 Фото накладної'+(SUP.photos.length ? ' ('+SUP.photos.length+')' : '')), inp),
+      SUP.photos.length ? el('div', {class:'sc-phs'}, SUP.photos.map((p, i) => el('figure', {class:'sc-ph'}, el('img', {src:p.url, alt:'накладна'}), el('button', {class:'btn small ghost', onclick:() => { SUP.photos.splice(i, 1); renderSup(); }}, '✕')))) : '',
+      own ? el('div', {}, el('b', {id:'sup-total'})) : '',
+      SUP.msg ? el('div', {class:'note', style:'color:var(--accent)'}, SUP.msg) : '',
+      el('div', {class:'toolbar', style:'margin:0;gap:6px'}, el('button', {class:'btn primary', disabled:SUP.busy ? '' : null, onclick:supSave}, SUP.busy ? 'Зберігаю…' : 'Провести постачання'),
+        el('button', {class:'btn ghost', onclick:() => { if(SUP.lines.some(l => l.m || l.q) && !confirm('Скасувати постачання?')) return; SUP.open = false; renderSup(); }}, 'Скасувати'))));
+  }
+  const rec = supRecent();
+  if(rec.length) out.push(el('details', {style:'margin-top:10px'}, el('summary', {}, el('b', {}, 'Останні постачання ('+rec.length+')')),
+    el('div', {style:'display:grid;gap:8px;margin-top:6px'}, rec.map(x => { const sum = d3.sum(x.L, r => (num(r['Кількість']) || 0) * (num(r['Ціна за од., грн (етап 2)']) || 0));
+      return el('div', {style:'border-top:1px solid var(--line);padding-top:6px'}, el('b', {}, dateTxt(x.d.n)+(x.s ? ' · '+x.s : '')+(x.n ? ' · № '+x.n : '')),
+        el('ul', {style:'margin:4px 0;padding-left:18px'}, x.L.map(r => { const m = str(r['Матеріал']), k = x.M.get(m) || {}, pr = num(r['Ціна за од., грн (етап 2)']);
+          return el('li', {}, m+' — '+nf(num(r['Кількість']) || 0, 2)+' '+(k.u || ''), own && pr ? el('span', {class:'note'}, ' · '+nf(pr, 2)+' грн/'+(k.u || 'од.')) : ''); })),
+        own && sum ? el('div', {class:'note'}, 'Сума: '+nf(sum, 2)+' грн') : '',
+        x.ph.length ? el('div', {class:'sc-phs'}, x.ph.map(p => el('figure', {class:'sc-thw', style:'width:120px'}, photoImg(p)))) : ''); }))));
+  box.replaceChildren(...out); supSums();
+}
+function supSums(){   // суми рядків і «Разом» — без перемальовування форми (щоб не губився фокус при введенні)
+  if(ROLE!=='o' || !SUP.open) return;
+  SUP.lines.forEach((l, i) => { const n = document.querySelector('[data-supsum="'+i+'"]'); if(n) n.textContent = +l.q && +l.price ? ' · сума '+nf(+l.q * +l.price, 2)+' грн' : ''; });
+  const t = d3.sum(SUP.lines, l => (+l.q || 0) * (+l.price || 0)), T = $('#sup-total'); if(T) T.textContent = t ? 'Разом: '+nf(t, 2)+' грн' : '';
+}
+async function supSave(){
+  const M = supMats(), L = SUP.lines.map(l => ({...l, m:l.m.trim()})).filter(l => l.m && +l.q > 0);
+  if(!SUP.d){ toast('Вкажіть дату постачання'); return; }
+  if(!L.length){ toast('Додайте хоча б один матеріал з кількістю'); return; }
+  SUP.busy = true; SUP.msg = ''; renderSup();
+  try{
+    const id = 'sup-'+SUP.d.replace(/-/g, '')+'-'+Math.random().toString(36).slice(2, 6), y = SUP.d.slice(0, 4), paths = [];
+    for(let i = 0; i < SUP.photos.length; i++){ SUP.msg = 'Фото накладної '+(i+1)+' з '+SUP.photos.length+'…'; renderSup();
+      const p = 'media/'+y+'/'+id+'-'+(i+1)+'.jpg'; await putBin(p, SUP.photos[i].blob, 'Постачання: фото накладної'); paths.push(p); }
+    const rows = {'Склад': L.map(l => ({'Дата':toSerial(SUP.d), 'Тип руху':'Прихід', 'Матеріал':l.m, 'Кількість':+l.q, 'Постачальник / контрагент':SUP.s.trim() || null, '№ накладної':SUP.n.trim() || null,
+      'Ціна за од., грн (етап 2)':ROLE==='o' && +l.price ? +l.price : null, 'Примітка':'постачання ('+whoName()+')', 'Фото накладної':paths.join('; ') || null}))};
+    const nw = [...new Map(L.filter(l => !M.has(l.m)).map(l => [l.m, {'Матеріал':l.m, 'Категорія':l.cat, 'Одиниця':l.u, 'Тип / призначення':null, 'Культура (для насіння)':null, 'Примітка':'додано з постачання '+dmy(SUP.d)+' ('+whoName()+')'}])).values()];
+    if(nw.length) rows['Д_Матеріали'] = nw;
+    await saveEvent(rows, 'постачання', {supply:id});
+    SUP.open = false; SUP.busy = false; SUP.msg = ''; renderAll(); renderSup(); toast('Постачання проведено: '+L.length+' поз.'+(nw.length ? ', нових матеріалів '+nw.length : ''));
+  }catch(e){ SUP.busy = false; SUP.msg = '⚠ Не збережено: '+e.message+' — потрібен інтернет, спробуйте ще раз'; renderSup(); }
+}
 
 // ---------- ЖУРНАЛ
 function renderJournal(){
@@ -3307,7 +3386,7 @@ function applyDoc(raw, doc){
   let row = fs.r.find(x => x[0]===n); if(!row){ row = new Array(fs.h.length).fill(null); row[0] = n; fs.r.push(row); }
   f.cells.forEach(([grp, h, v]) => { const i = fuelColOf(fs, h, grp); if(i < 0) return; row[i] = grp==='Щуп' ? v : (typeof v==='string' ? (row[i] ? row[i]+'; ' : '')+v : (row[i]||0) + v); });
 }
-const EXTRA_COLS = {'Відвантаження':['Власник авто']};   // нові колонки, яких немає в базовому знімку
+const EXTRA_COLS = {'Відвантаження':['Власник авто'], 'Склад':['Фото накладної']};   // нові колонки, яких немає в базовому знімку
 function rebuild(){
   RAW = JSON.parse(JSON.stringify(BASE));
   Object.entries(EXTRA_COLS).forEach(([sh, cols]) => { const t = RAW[sh]; if(!t) return; cols.forEach(c => { if(!t.h.includes(c)){ t.h.push(c); t.r.forEach(r => r.push(null)); } }); });
@@ -3337,7 +3416,7 @@ function deriveRef(raw, templates){
   const mach = rowsOf(raw, 'Д_Техніка').map(r => ({n:str(r['Техніка']), t:str(r['Тип']), fuel:str(r['Паливо']), mh:str(r['Лічильник мотогодин'])})).filter(m => m.n && !/^(Власне авто|Різне)/.test(m.n));
   const appl = rowsOf(raw, 'Внесення').map(r => ({m:str(r['Матеріал']), ha:num(r['Оброблено, га']), q:num(r['Кількість всього'])})).filter(a => a.m && a.ha && a.q);
   const norm = d3.rollup(appl, v => d3.median(v, a => a.q/a.ha), a => a.m);
-  const matsAll = rowsOf(raw, 'Д_Матеріали').map(r => ({n:str(r['Матеріал']), cat:str(r['Категорія']), u:str(r['Одиниця']), crop:str(r['Культура (для насіння)'])})).filter(m => m.n);
+  const matsAll = [...new Map(rowsOf(raw, 'Д_Матеріали').map(r => ({n:str(r['Матеріал']), cat:str(r['Категорія']), u:str(r['Одиниця']), crop:str(r['Культура (для насіння)'])})).filter(m => m.n).map(m => [m.n, m])).values()];   // новий матеріал з постачання — без дублів
   const mats = matsAll.filter(m => ['Насіння','Добриво','ЗЗР'].includes(m.cat) && !m.n.includes('не вказано')).map(m => ({...m, norm: norm.has(m.n) ? +norm.get(m.n).toFixed(3) : null}));
   const own = [...new Set((raw.__fuel || []).flatMap(s => { let g = ''; return s.h.map((h, i) => { if(s.g[i]) g = String(s.g[i]); return g.startsWith('БЕНЗИН (власні') && h && !/^(Всього|Весь|Інший)/.test(h) ? String(h) : null; }); }).filter(Boolean))];
   const lha = {}; if(MODEL){ const yr = d3.max(MODEL.fuel, f => f.d.y); for(const m of mach){ const l = d3.sum(MODEL.fuel.filter(f => f.m===m.n && f.d.y===yr), f => f.l); const ha = d3.sum(MODEL.works.filter(w => w.m===m.n && w.d.y===yr && w.u==='га'), w => w.q); if(ha >= 50 && l) lha[m.n] = +(l/ha).toFixed(1); } }
