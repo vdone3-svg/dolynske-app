@@ -354,18 +354,18 @@ dialog.sc-full{padding:0;border:none;background:transparent;max-width:96vw}dialo
     <div class="two">
       <section class="card"><h2>Пальне поза табелем</h2><div class="note">Бензин «хлопцям» на власні авто, завоз пального, замір щупом.</div>
         <div class="list" id="own-list"></div><button class="btn small" id="add-own" style="justify-self:start">+ Бензин на власне авто</button>
-        <div class="line"><div><label class="note" for="zav-dp">Завоз ДП, л</label><input id="zav-dp" type="number" min="0" inputmode="decimal"></div>
-          <div><label class="note" for="zav-bz">Завоз бензину, л</label><input id="zav-bz" type="number" min="0" inputmode="decimal"></div></div>
+        <div class="line"><div><label class="note" for="zav-dp">Завоз ДП, л</label><input id="zav-dp" type="number" min="0" step="any" inputmode="decimal"></div>
+          <div><label class="note" for="zav-bz">Завоз бензину, л</label><input id="zav-bz" type="number" min="0" step="any" inputmode="decimal"></div></div>
         <div id="bar-box" style="border-left:3px solid var(--accent);padding-left:8px;display:grid;gap:6px"><b>🛢 Бочка зимового ДП</b>
           <div class="note">Залито з баків — списується з ДП1–3, але не як витрата техніки. Заправка з бочки — літри йдуть на машину, бочка зменшується.</div>
-          <div class="line"><div><label class="note" for="bar-in">Залито ДП з баків, л</label><input id="bar-in" type="number" min="0" inputmode="decimal"></div>
-            <div><label class="note" for="bar-add">Добавка (гас / антигель), л</label><input id="bar-add" type="number" min="0" inputmode="decimal"></div></div>
+          <div class="line"><div><label class="note" for="bar-in">Залито ДП з баків, л</label><input id="bar-in" type="number" min="0" step="any" inputmode="decimal"></div>
+            <div><label class="note" for="bar-add">Добавка (гас / антигель), л</label><input id="bar-add" type="number" min="0" step="any" inputmode="decimal"></div></div>
           <div class="list" id="bar-list"></div><button class="btn small" id="add-bar" style="justify-self:start">+ Заправка з бочки</button>
           <div class="calc" id="bar-calc"></div></div>
-        <div class="line"><div><label class="note" for="dip1">Щуп ДП1, см</label><input id="dip1" type="number" min="0" inputmode="decimal"></div>
-          <div><label class="note" for="dip2">Щуп ДП2, см</label><input id="dip2" type="number" min="0" inputmode="decimal"></div>
-          <div><label class="note" for="dip3">Щуп ДП3 велика, см</label><input id="dip3" type="number" min="0" inputmode="decimal"></div>
-          <div><label class="note" for="dipb">Щуп бензин, см</label><input id="dipb" type="number" min="0" inputmode="decimal"></div>
+        <div class="line"><div><label class="note" for="dip1">Щуп ДП1, см</label><input id="dip1" type="number" min="0" step="any" inputmode="decimal"></div>
+          <div><label class="note" for="dip2">Щуп ДП2, см</label><input id="dip2" type="number" min="0" step="any" inputmode="decimal"></div>
+          <div><label class="note" for="dip3">Щуп ДП3 велика, см</label><input id="dip3" type="number" min="0" step="any" inputmode="decimal"></div>
+          <div><label class="note" for="dipb">Щуп бензин, см</label><input id="dipb" type="number" min="0" step="any" inputmode="decimal"></div>
           <div class="calc" id="dip-calc">Літри порахуються після заміру</div></div>
       </section>
       <section class="card"><h2>Зерно</h2>
@@ -596,6 +596,7 @@ const CROP_COL = {'Пшениця':'--wheat','Кукурудза':'--corn','Со
 const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const cropColor = c => css(CROP_COL[c] || '--accent');
 const fmt0 = d3.format(',.0f'), fmt1 = d3.format(',.1f'), fmt2 = d3.format(',.2f');
+const fmtL = v => (Math.abs(v - Math.round(v)) < 0.05 ? fmt0 : fmt1)(v);   // літри: 0,5 л — «0.5», не «1» (власник 11.12)
 const nf = (v, f=fmt1) => (v==null || !isFinite(v)) ? '—' : (typeof f==='number' ? d3.format(',.'+f+'f') : f)(v).replace(/,/g,' ');
 const num = v => (v==null || v==='') ? null : (typeof v==='number' ? v : (isFinite(+String(v).replace(',','.')) ? +String(v).replace(',','.') : null));
 const str = v => v==null ? '' : String(v).trim();
@@ -1317,8 +1318,8 @@ function renderMachines(){
 function renderStock(){
   const box = document.getElementById('stock-tiles'); box.replaceChildren();
   MODEL.grain.forEach(g => box.append(el('div', {style:'border-left:4px solid '+cropColor(g.p)}, el('span', {}, g.p), el('b', {}, nf(g.bal/1000)+' т'), el('span', {}, 'з '+dateTxt(g.d0)))));
-  MODEL.stock.filter(s => s.cat==='ПММ' && s.inv).forEach(s => box.append(el('div', {}, el('span', {}, s.m+' (за обліком)'), el('b', {}, nf(s.bal, fmt0)+' л'), el('span', {}, 'від '+dateTxt(s.d0)))));
-  const B = MODEL.barrel; if(B && (B.in || B.add || B.out)) box.append(el('div', {style:'border-left:4px solid var(--accent)'}, el('span', {}, '🛢 Бочка зимове ДП'), el('b', {}, nf(B.bal, fmt0)+' л'), el('span', {}, 'залито '+nf(B.in, fmt0)+(B.add ? ' + добавка '+nf(B.add, fmt0) : '')+' − видано '+nf(B.out, fmt0))));
+  MODEL.stock.filter(s => s.cat==='ПММ' && s.inv).forEach(s => box.append(el('div', {}, el('span', {}, s.m+' (за обліком)'), el('b', {}, nf(s.bal, fmtL)+' л'), el('span', {}, 'від '+dateTxt(s.d0)))));
+  const B = MODEL.barrel; if(B && (B.in || B.add || B.out)) box.append(el('div', {style:'border-left:4px solid var(--accent)'}, el('span', {}, '🛢 Бочка зимове ДП'), el('b', {}, nf(B.bal, fmtL)+' л'), el('span', {}, 'залито '+nf(B.in, fmtL)+(B.add ? ' + добавка '+nf(B.add, fmtL) : '')+' − видано '+nf(B.out, fmtL))));
   const noinv = MODEL.stock.filter(s => !s.inv && s.used > 0).length;
   box.append(el('div', {}, el('span', {}, 'ЗЗР, добрива, насіння'), el('b', {}, String(noinv)), el('span', {}, noinv ? 'матеріалів без інвентаризації' : 'усі з інвентаризацією')));
   document.getElementById('stock-note').textContent = 'Залишок зерна = початковий залишок + надійшло з поля − відвантаження − видачі. Залишки ЗЗР, добрив і насіння рахуються від інвентаризації, а без неї — від першого постачання: постачання − внесено на поля після нього.';
@@ -1704,11 +1705,11 @@ function renderRows(){
       inp(r, 'op', {list:'dl-ops', placeholder:'робота'}, 'Робота', 'wide'),
       md==='field' || md==='any' ? inp(r, 'f', {list:'dl-fields', placeholder:'поле'}, 'Поле'+(crop ? ' · '+crop : ''), 'wide2') : na('Поле', md==='none' ? '' : 'не польова', 'wide2'),
       md!=='manual' && md!=='none' ? inp(r, 'm', {list:'dl-mach'}, 'Техніка', 'wide2') : na('Техніка', md==='manual' ? 'без техніки' : '', 'wide2'),
-      inp(r, 'q', {type:'number', min:'0', inputmode:'decimal'}, 'Обсяг'),
+      inp(r, 'q', {type:'number', min:'0', step:'any', inputmode:'decimal'}, 'Обсяг'),
       sel('u', [['','—'],['га','га'],['год','год'],['т','т'],['шт','шт']], 'Од.'),
-      md!=='manual' ? inp(r, 'fuel', {type:'number', min:'0', inputmode:'decimal', placeholder: r.m && MACH[r.m] ? MACH[r.m].fuel : ''}, r.m && MACH[r.m] && MACH[r.m].fuel==='Бензин' ? 'Бензин, л' : 'ДП, л') : na('ДП, л', ''),
+      md!=='manual' ? inp(r, 'fuel', {type:'number', min:'0', step:'any', inputmode:'decimal', placeholder: r.m && MACH[r.m] ? MACH[r.m].fuel : ''}, r.m && MACH[r.m] && MACH[r.m].fuel==='Бензин' ? 'Бензин, л' : 'ДП, л') : na('ДП, л', ''),
       md!=='manual' ? inp(r, 'oil', {list:'dl-oils', placeholder:'марка'}, 'Масло', 'oilc') : na('Масло', '', 'oilc'),
-      md!=='manual' ? inp(r, 'oilq', {type:'number', min:'0', inputmode:'decimal'}, 'Масло, л', 'oilc') : na('Масло, л', '', 'oilc'),
+      md!=='manual' ? inp(r, 'oilq', {type:'number', min:'0', step:'any', inputmode:'decimal'}, 'Масло, л', 'oilc') : na('Масло, л', '', 'oilc'),
       el('div', {class:'acts'},
         el('button', {class:'btn small mobile-only', on:{click: () => { r.showOil = !r.showOil; renderDay(); }}}, r.showOil ? '− масло' : '+ масло'),
         el('button', {class:'btn small', title:'Скопіювати роботу з останнього дня', on:{click: () => { const d = yesterday(r); toast(d ? r.p+': як '+d.split('-').reverse().join('.') : 'Немає попередніх записів'); renderDay(); }}}, '⟲ вчора'),
@@ -1735,7 +1736,7 @@ function renderAppl(){
           a.items = t ? t.items.map(x => [...x]) : (MAT[v] ? [[v, MAT[v].norm]] : []); a.t = v; renderDay(); }}},
         el('option', {value:''}, '— оберіть —'), el('optgroup', {label:'Шаблони сумішей'}, REF.templates.map(t => el('option', t.n===a.t ? {value:t.n, selected:''} : {value:t.n}, t.n))),
         ['ЗЗР','Добриво','Насіння'].map(c => el('optgroup', {label:c}, REF.mats.filter(m => m.cat===c).map(m => el('option', m.n===a.t ? {value:m.n, selected:''} : {value:m.n}, m.n)))))),
-      el('div', {}, el('label', {class:'note'}, 'Оброблено, га'), el('input', {type:'number', min:'0', inputmode:'decimal', value:a.ha, on:{change: ev => { a.ha = ev.target.value; renderDay(); }}})),
+      el('div', {}, el('label', {class:'note'}, 'Оброблено, га'), el('input', {type:'number', min:'0', step:'any', inputmode:'decimal', value:a.ha, on:{change: ev => { a.ha = ev.target.value; renderDay(); }}})),
       el('div', {class:'mix', style:'grid-column:1/-1'}, items.length ? items : el('span', {}, 'Кількості з\'являться після вибору шаблону'))));
   });
 }
@@ -1747,18 +1748,18 @@ function renderBar(){
   const box = $('#bar-list'); if(!box) return; DS.bar = DS.bar || [];
   box.replaceChildren(...DS.bar.map((b, i) => el('div', {class:'line'},
     el('div', {}, el('label', {class:'note'}, 'Техніка'), el('input', {list:'dl-mach', value:b.m || '', 'aria-label':'Техніка з бочки', on:{change: ev => { b.m = ev.target.value.trim(); renderDay(); }}})),
-    el('div', {}, el('label', {class:'note'}, 'Літрів з бочки'), el('input', {type:'number', min:'0', inputmode:'decimal', value:b.l || '', 'aria-label':'Літрів з бочки', on:{change: ev => { b.l = ev.target.value; renderDay(); }}})),
+    el('div', {}, el('label', {class:'note'}, 'Літрів з бочки'), el('input', {type:'number', min:'0', step:'any', inputmode:'decimal', value:b.l || '', 'aria-label':'Літрів з бочки', on:{change: ev => { b.l = ev.target.value; renderDay(); }}})),
     el('div', {class:'acts'}, el('button', {class:'btn small', style:'color:var(--bad)', 'aria-label':'Прибрати', on:{click: () => { DS.bar.splice(i, 1); renderDay(); }}}, '✕')))));
   const B = MODEL && MODEL.barrel, inD = +$('#bar-in').value||0, add = +$('#bar-add').value||0, out = DS.bar.reduce((a, b) => a + (+b.l||0), 0);
   const saved = isClosed(DAY) ? 0 : inD + add - out;   // незбережене сьогодні — додаємо до залишку
-  $('#bar-calc').textContent = B && (B.in || B.add || B.out) || saved ? 'У бочці: '+nf((B ? B.bal : 0) + saved, fmt0)+' л'+(B && (B.in || B.add) ? ' (залито '+nf(B.in, fmt0)+(B.add ? ' + добавка '+nf(B.add, fmt0) : '')+' − видано '+nf(B.out, fmt0)+(saved ? '; сьогодні '+(saved > 0 ? '+' : '')+nf(saved, fmt0) : '')+')' : '') : 'Бочка ще порожня';
+  $('#bar-calc').textContent = B && (B.in || B.add || B.out) || saved ? 'У бочці: '+nf((B ? B.bal : 0) + saved, fmtL)+' л'+(B && (B.in || B.add) ? ' (залито '+nf(B.in, fmt0)+(B.add ? ' + добавка '+nf(B.add, fmt0) : '')+' − видано '+nf(B.out, fmt0)+(saved ? '; сьогодні '+(saved > 0 ? '+' : '')+nf(saved, fmt0) : '')+')' : '') : 'Бочка ще порожня';
 }
 function renderMisc(){
   const box = $('#misc-list'); if(!box) return; box.replaceChildren(); DS.misc = DS.misc || [];
   DS.misc.forEach((m, i) => { const bad = miscBad(m);
     box.append(el('div', {class:'line', style: bad ? 'border-left:4px solid var(--bad);padding-left:8px' : ''},
       el('div', {}, el('label', {class:'note'}, 'Пальне'), el('select', {'aria-label':'Пальне', on:{change: ev => { m.ft = ev.target.value; renderDay(); }}}, MISC_FT.map(x => el('option', x===m.ft ? {value:x, selected:''} : {value:x}, x)))),
-      el('div', {}, el('label', {class:'note'}, 'Літрів'), el('input', {type:'number', min:'0', inputmode:'decimal', value:m.l, 'aria-label':'Літрів', on:{change: ev => { m.l = ev.target.value; renderDay(); }}})),
+      el('div', {}, el('label', {class:'note'}, 'Літрів'), el('input', {type:'number', min:'0', step:'any', inputmode:'decimal', value:m.l, 'aria-label':'Літрів', on:{change: ev => { m.l = ev.target.value; renderDay(); }}})),
       el('div', {}, el('label', {class:'note'}, 'Кому'), el('input', {list:'dl-people', value:m.who, placeholder:'ПІБ або хто приїхав', 'aria-label':'Кому', on:{change: ev => { m.who = ev.target.value; renderDay(); }}})),
       el('div', {style:'grid-column:1/-1'}, el('label', {class:'note'}, 'Коментар — як і навіщо (обов\'язково)'), el('input', {value:m.c, placeholder:'напр.: у каністру, на агрегат сусідові за домовленістю з Д.О.', 'aria-label':'Коментар', style:'width:100%', on:{change: ev => { m.c = ev.target.value; renderDay(); }}})),
       el('div', {class:'acts'}, el('button', {class:'btn small', style:'color:var(--bad)', 'aria-label':'Прибрати', on:{click: () => { DS.misc.splice(i, 1); renderDay(); }}}, '✕')),
@@ -1769,7 +1770,7 @@ function renderSide(){
   const own = $('#own-list'); own.replaceChildren();
   DS.own.forEach(o => own.append(el('div', {class:'line'},
     el('div', {}, el('label', {class:'note'}, 'Працівник'), el('input', {list:'dl-own', value:o.p, on:{change: ev => { o.p = ev.target.value; }}})),
-    el('div', {}, el('label', {class:'note'}, 'Бензин, л'), el('input', {type:'number', min:'0', inputmode:'decimal', value:o.l, on:{change: ev => { o.l = ev.target.value; renderDay(); }}})))));
+    el('div', {}, el('label', {class:'note'}, 'Бензин, л'), el('input', {type:'number', min:'0', step:'any', inputmode:'decimal', value:o.l, on:{change: ev => { o.l = ev.target.value; renderDay(); }}})))));
   const opts = (arr, cur) => arr.map(x => el('option', x===cur ? {value:x, selected:''} : {value:x}, x));
   const sh = $('#ship-list'); sh.replaceChildren();
   DS.ship.forEach(s => { const net = (+s.br||0) - (+s.ta||0);
@@ -1811,7 +1812,7 @@ function renderDay(){
   $('#day-title').textContent = d.toLocaleDateString('uk-UA', {weekday:'long', day:'numeric', month:'long', year:'numeric'}).replace(/^./, c => c.toUpperCase());
   renderShifts(); renderRows(); renderAppl(); renderMisc(); renderBar(); renderZav(); renderSide(); renderDips(); renderGrainTabs(); renderMhRemind(); renderDayRemind(); renderHaConfDay();
   const t = dayTotals(), closed = isClosed(DAY) && !DS.editing;
-  $('#kpis').replaceChildren(...[['Люди заповнено', t.people+' / '+t.total], ['Роботи в полі', nf(t.ha)+' га'], ['ДП за день', nf(t.dp, fmt0)+' л'], ['Бензин', nf(t.bz, fmt0)+' л'],
+  $('#kpis').replaceChildren(...[['Люди заповнено', t.people+' / '+t.total], ['Роботи в полі', nf(t.ha)+' га'], ['ДП за день', nf(t.dp, fmtL)+' л'], ['Бензин', nf(t.bz, fmtL)+' л'],
     ['Масла', nf(t.oil)+' л'], ['Обприскано', nf(t.zzr)+' га'], ['Відвантажено', nf(t.ship/1000)+' т']].map(([a, b]) => el('div', {class:'kpi'}, a, el('b', {}, b))));
   $('#closesum').textContent = closed ? 'День закрито — дані у звітах, пальному, складі й журналі.'+(ROLE==='o' ? '' : unlockActive(DAY) ? ' 🔓 Власник дозволив виправити цей день до '+unlTime(unlockActive(DAY).until)+' — натисніть «Виправити день».' : ' Змінити чи видалити запис — лише через власника.') : DS.editing && ROLE==='k' && unlockActive(DAY) ? '🔓 Виправлення з дозволу власника — збережіть до '+unlTime(unlockActive(DAY).until)+'. ' : 'Заповнено '+t.people+' з '+t.total+' людей · '+nf(t.ha)+' га · '+nf(t.dp, fmt0)+' л ДП';
   const st = $('#day-status'); st.className = 'pill '+(closed ? 'closed' : 'open'); st.textContent = closed ? 'День закрито' : 'День відкритий';
@@ -2089,13 +2090,13 @@ function renderFuelTable(){
     el('tr', {}, el('th', {class:'l'}, 'Дата'), cols.map(([, h]) => el('th', {}, h)), el('th', {class:'l'}, 'Розшифровка «Різне»: кому, навіщо'))));
   const body = el('tbody'); const tot = cols.map(() => 0);
   for(let d = 1; d <= days; d++){ body.append(el('tr', {}, el('td', {class:'l'}, String(d).padStart(2,'0')+'.'+String(m).padStart(2,'0')),
-    cols.map((c, i) => { const v = val(d, c); tot[i] += v; return el('td', {class: newSet.has(d) && v ? 'new' : ''}, v ? nf(v, fmt0) : ''); }), el('td', {class:'l', style:'white-space:normal;min-width:240px'}, noteOf(d)))); }
-  body.append(el('tr', {class:'total'}, el('td', {class:'l'}, 'Разом'), tot.map(v => el('td', {}, v ? nf(v, fmt0) : '')), el('td', {})));
+    cols.map((c, i) => { const v = val(d, c); tot[i] += v; return el('td', {class: newSet.has(d) && v ? 'new' : ''}, v ? nf(v, fmtL) : ''); }), el('td', {class:'l', style:'white-space:normal;min-width:240px'}, noteOf(d)))); }
+  body.append(el('tr', {class:'total'}, el('td', {class:'l'}, 'Разом'), tot.map(v => el('td', {}, v ? nf(v, fmtL) : '')), el('td', {})));
   tb.append(body);
-  $('#fuel-kpis').replaceChildren(el('div', {class:'kpi'}, 'ДП за місяць', el('b', {}, nf(d3.sum(F.filter(f => f.ft==='ДП'), f => f.l), fmt0)+' л')),
-    el('div', {class:'kpi'}, 'Бензин (разом з хлопцями)', el('b', {}, nf(d3.sum(F.filter(f => f.ft==='Бензин'), f => f.l), fmt0)+' л')),
-    el('div', {class:'kpi'}, 'Масла', el('b', {}, nf(d3.sum(O, o => o.q))+' л')), el('div', {class:'kpi'}, 'Завоз ДП', el('b', {}, nf(d3.sum(Z.filter(z => z.ft==='ДП'), z => z.l), fmt0)+' л')),
-    MODEL.barrel && (MODEL.barrel.in || MODEL.barrel.add) ? el('div', {class:'kpi'}, '🛢 Бочка зимове ДП — залишок', el('b', {}, nf(MODEL.barrel.bal, fmt0)+' л')) : '');
+  $('#fuel-kpis').replaceChildren(el('div', {class:'kpi'}, 'ДП за місяць', el('b', {}, nf(d3.sum(F.filter(f => f.ft==='ДП'), f => f.l), fmtL)+' л')),
+    el('div', {class:'kpi'}, 'Бензин (разом з хлопцями)', el('b', {}, nf(d3.sum(F.filter(f => f.ft==='Бензин'), f => f.l), fmtL)+' л')),
+    el('div', {class:'kpi'}, 'Масла', el('b', {}, nf(d3.sum(O, o => o.q))+' л')), el('div', {class:'kpi'}, 'Завоз ДП', el('b', {}, nf(d3.sum(Z.filter(z => z.ft==='ДП'), z => z.l), fmtL)+' л')),
+    MODEL.barrel && (MODEL.barrel.in || MODEL.barrel.add) ? el('div', {class:'kpi'}, '🛢 Бочка зимове ДП — залишок', el('b', {}, nf(MODEL.barrel.bal, fmtL)+' л')) : '');
 }
 $('#fuel-month').addEventListener('change', renderFuelTable);
 
@@ -2219,7 +2220,7 @@ function renderTech(){
     const rep = rowsOf(RAW, 'Ремонти і ТО').filter(r => str(r['Техніка'])===m && dt(r['Дата']) && dt(r['Дата']).y===yr).length;
     return {m, l, ha, h, lha: ha ? l/ha : null, rep, mh: mhOn(MACH[m]||{n:m})}; }).filter(r => r.l || r.ha || r.h || r.mh).sort((a,b) => b.l-a.l);
   const t = $('#tech-table'); t.replaceChildren(el('thead', {}, el('tr', {}, ['Техніка','Пальне, л','Роботи, га','Роботи, год','л/га','Ремонтів / ТО','Лічильник'].map((h,i) => el('th', {class:i?'':'l'}, h)))),
-    el('tbody', {}, rows.map(r => el('tr', {}, el('td', {class:'l'}, r.m), el('td', {}, nf(r.l, fmt0)), el('td', {}, nf(r.ha, fmt0)), el('td', {}, nf(r.h, fmt0)), el('td', {}, nf(r.lha)), el('td', {}, String(r.rep)), el('td', {}, r.mh ? el('span', {class:'pill ok'}, 'м-год') : '')))));
+    el('tbody', {}, rows.map(r => el('tr', {}, el('td', {class:'l'}, r.m), el('td', {}, nf(r.l, fmtL)), el('td', {}, nf(r.ha, fmt0)), el('td', {}, nf(r.h, fmt0)), el('td', {}, nf(r.lha)), el('td', {}, String(r.rep)), el('td', {}, r.mh ? el('span', {class:'pill ok'}, 'м-год') : '')))));
   const mhM = REF.mach.filter(mhOn).map(m => m.n), allM = REF.mach.map(m => m.n);
   if(!$('#mh-m').options.length){ $('#mh-m').replaceChildren(...mhM.map(x => el('option', {value:x}, x))); $('#rp-m').replaceChildren(...allM.map(x => el('option', {value:x}, x))); $('#mh-d').value = DAY; }
   const mh = rowsOf(RAW, 'Мотогодини').map(r => ({d:dt(r['Дата']), m:str(r['Техніка']), v:num(r['Показник лічильника, м-год'])})).filter(r => r.d).sort((a,b) => b.d.n-a.d.n);
