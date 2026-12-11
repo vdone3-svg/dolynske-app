@@ -1370,7 +1370,7 @@ function toast(t){ const x = toastEl(); x.textContent = t; x.style.opacity = 1; 
 const toSerial = s => Math.round(Date.parse(s+'T00:00:00Z')/864e5) + 25569;
 const isoOf = n => { const d = dt(n); return d.y+'-'+String(d.m).padStart(2,'0')+'-'+String(d.d).padStart(2,'0'); };
 let ROLE = 'b', TAB = 'day', REAL_ROLE = 'b';   // REAL_ROLE — роль входу; ROLE — що показуємо (власник може дивитись «як Каріна / як Вова»)
-const APP_VER = '11.12b';
+const APP_VER = '11.12c';
 const TABS = [['report','📋 Звіт дня'],['tasks','🎯 Завдання'],['day','День'],['plan','План'],['map','Карта'],['scout','Огляди'],['agro','Агрозвіт'],['history','Історія поля'],['overview','Огляд'],['fields','Поля'],['inputs','Гібриди і ресурси'],['fuel','Пальне'],['tech','Техніка'],['batt','🔋 АКБ'],['stock','Склад'],['journal','Журнал'],['settings','Довідники']];
 function pushRow(sheet, obj){ const s = RAW[sheet]; s.r.push(s.h.map(h => obj[h] ?? null)); }
 function recompute(){ const keep = YEAR; MODEL = compute(RAW); if(MODEL.years.includes(keep)) YEAR = keep; }
@@ -1404,6 +1404,14 @@ const STAT = ['працює','вихідний','лікарняний','відп
 let uid = 0, DAY = '2026-11-17';
 const dayPath = d => 'days/'+d.slice(0,4)+'/'+d+'.json';
 const isClosed = d => !!DOCS[dayPath(d)];
+// 🔓 Дозвіл обліковцю виправити закритий день (власник 11.12): «Виправити день» у власника → unlock/РРРР/<дата>.json на 30 хв;
+// Карина (після оновлення) бачить «Виправити день», зберігає виправлення до кінця дозволу; дозвіл одноразовий (used після збереження).
+const UNLOCK_MIN = 30, UNL = {};
+const unlockPath = d => 'unlock/'+d.slice(0, 4)+'/'+d+'.json';
+async function loadUnlock(d, force){ const c = UNL[d]; if(c && !force && Date.now() - c.at < 60e3) return c.doc; let doc = null; try{ doc = await getJSON(unlockPath(d)); }catch(e){ if(c) return c.doc; } UNL[d] = {doc, at:Date.now()}; return doc; }
+const unlockActive = d => { const u = (UNL[d] || {}).doc; return u && !u.used && Date.parse(u.until) > Date.now() ? u : null; };
+const unlTime = iso => new Date(iso).toLocaleTimeString('uk-UA', {hour:'2-digit', minute:'2-digit'});
+function unlockRefresh(){ if(ROLE==='k' && isClosed(DAY)){ const d = DAY; loadUnlock(d, true).then(() => { if(DAY===d && TAB==='day') renderDay(); }); } }
 const blankRow = (p, sub=false) => ({id:++uid, p, st:'', op:'', f:'', m:'', q:'', u:'', fuel:'', oil:'', oilq:'', sub});
 let DS = null;
 function newDay(){ DS = {rows: REF.people.map(p => blankRow(p)), appl:[], own:[], misc:[], ship:[], gm:[], zav:[], bar:[]}; DRAFT_INPUTS.forEach(id => $('#'+id).value = ''); }
@@ -1805,11 +1813,11 @@ function renderDay(){
   const t = dayTotals(), closed = isClosed(DAY) && !DS.editing;
   $('#kpis').replaceChildren(...[['Люди заповнено', t.people+' / '+t.total], ['Роботи в полі', nf(t.ha)+' га'], ['ДП за день', nf(t.dp, fmt0)+' л'], ['Бензин', nf(t.bz, fmt0)+' л'],
     ['Масла', nf(t.oil)+' л'], ['Обприскано', nf(t.zzr)+' га'], ['Відвантажено', nf(t.ship/1000)+' т']].map(([a, b]) => el('div', {class:'kpi'}, a, el('b', {}, b))));
-  $('#closesum').textContent = closed ? 'День закрито — дані у звітах, пальному, складі й журналі.'+(ROLE==='o' ? '' : ' Змінити чи видалити запис — лише через власника.') : 'Заповнено '+t.people+' з '+t.total+' людей · '+nf(t.ha)+' га · '+nf(t.dp, fmt0)+' л ДП';
+  $('#closesum').textContent = closed ? 'День закрито — дані у звітах, пальному, складі й журналі.'+(ROLE==='o' ? '' : unlockActive(DAY) ? ' 🔓 Власник дозволив виправити цей день до '+unlTime(unlockActive(DAY).until)+' — натисніть «Виправити день».' : ' Змінити чи видалити запис — лише через власника.') : DS.editing && ROLE==='k' && unlockActive(DAY) ? '🔓 Виправлення з дозволу власника — збережіть до '+unlTime(unlockActive(DAY).until)+'. ' : 'Заповнено '+t.people+' з '+t.total+' людей · '+nf(t.ha)+' га · '+nf(t.dp, fmt0)+' л ДП';
   const st = $('#day-status'); st.className = 'pill '+(closed ? 'closed' : 'open'); st.textContent = closed ? 'День закрито' : 'День відкритий';
   $('#btn-close').textContent = closed ? 'День закрито' : (DS.editing ? 'Зберегти виправлення' : 'Закрити день');
   $('#btn-close').disabled = closed;
-  $('#btn-reopen').hidden = !(closed && ROLE==='o');
+  $('#btn-reopen').hidden = !(closed && (ROLE==='o' || (ROLE==='k' && unlockActive(DAY))));
   $('#pane-day').classList.toggle('daylock', closed);   // закритий день: змінити чи видалити — лише через власника («Виправити день»)
 }
 function checks(){
@@ -1905,7 +1913,7 @@ function openDay(){
   else newDay();
   DIRTY = false; DRAFT_TS = 0; draftNote('');
   if(applyDraft(readDraft(LS.get(draftKey(DAY))), doc, 'з цього пристрою')){ DRAFT_DAY = DAY; DRAFT_TIMER = setTimeout(() => pushDraft(DRAFT_DAY), 3000); }   // могло не встигнути в сховище
-  loadRemoteDraft(DAY, doc);
+  loadRemoteDraft(DAY, doc); unlockRefresh();
   LS.set('dl_day', JSON.stringify({d:DAY, t:Date.now()}));   // після оновлення сторінки відкриється той самий день
   renderOtherDrafts();
 }
@@ -1967,9 +1975,25 @@ $('#btn-close').addEventListener('click', () => { const cs = checks(), blk = cs.
   $('#dlg-body').replaceChildren(...cs.map(([lvl, t, s]) => el('div', {class:'check'}, el('span', {class:'ic '+lvl}, lvl==='ok' ? '✓' : lvl==='block' ? '⛔' : '!'), el('div', {}, t, s ? el('div', {class:'note'}, s) : ''))));
   $('#dlg-ok').disabled = blk; $('#dlg-ok').title = blk ? 'Спершу усуньте перевитрату матеріалів' : ''; $('#dlg').showModal(); });
 $('#dlg-back').addEventListener('click', () => $('#dlg').close());
-$('#dlg-ok').addEventListener('click', async () => { if(stockShort().length){ toast('Не вистачає матеріалів на складі — день не закрито'); return; } $('#dlg').close(); const doc = buildDayDoc(); const ok = await saveDoc(dayPath(DAY), doc, 'День '+DAY+' ('+doc.by+')'); clearDraft(DAY); openDay(); renderDay();
+$('#dlg-ok').addEventListener('click', async () => { if(stockShort().length){ toast('Не вистачає матеріалів на складі — день не закрито'); return; }
+  const fixing = DS.editing && isClosed(DAY), d0 = DAY; let grant = null;
+  if(fixing && ROLE==='k'){ await loadUnlock(DAY, true); grant = unlockActive(DAY); if(!grant){ $('#dlg').close(); toast('Час дозволу власника минув — виправлення збережено на цьому телефоні як чернетку. Попросіть власника натиснути «Виправити день» ще раз.'); flushDraft(); return; } }
+  $('#dlg').close(); const doc = buildDayDoc();
+  if(fixing){ const prev = DOCS[dayPath(DAY)] || {}; doc.fixes = [...(prev.fixes || []), {at:new Date().toISOString(), by:whoName(), ...(grant ? {grant_by:grant.by, grant_until:grant.until} : {})}]; }
+  const ok = await saveDoc(dayPath(DAY), doc, (fixing ? 'Виправлено день ' : 'День ')+DAY+' ('+doc.by+(grant ? ', з дозволу '+grant.by : '')+')'); clearDraft(DAY);
+  if(fixing){ const u = (UNL[d0] || {}).doc; if(u && !u.used) try{ const used = {...u, used:new Date().toISOString(), used_by:whoName()}; await putJSON(unlockPath(d0), used, 'Дозвіл на виправлення '+d0+' використано'); UNL[d0] = {doc:used, at:Date.now()}; }catch(e){} }
+  openDay(); renderDay();
   toast(ok ? 'День закрито й збережено. Він уже у звітах, пальному, складі й журналі.' : 'Немає зв\'язку: день збережено на цьому пристрої, відправлю, щойно з\'явиться інтернет.'); });
-$('#btn-reopen').addEventListener('click', () => { DS.editing = true; renderDay(); toast('Режим виправлення: змініть і натисніть «Зберегти виправлення»'); });
+$('#btn-reopen').addEventListener('click', async () => {
+  if(ROLE==='k'){ await loadUnlock(DAY, true); const u = unlockActive(DAY); if(!u){ renderDay(); toast('Дозвіл власника закінчився — попросіть натиснути «Виправити день» ще раз'); return; }
+    DS.editing = true; renderDay(); toast('Можна виправляти до '+unlTime(u.until)+'. Потім «Зберегти виправлення».'); return; }
+  DS.editing = true; renderDay();
+  if(ROLE!=='o') return;
+  const now = new Date(), u = {kind:'unlock', date:DAY, for:'k', by:ownerName(), at:now.toISOString(), until:new Date(now.getTime() + UNLOCK_MIN*60e3).toISOString()};
+  try{ await putJSON(unlockPath(DAY), u, 'Дозвіл Карині виправити день '+DAY+' ('+u.by+')'); UNL[DAY] = {doc:u, at:Date.now()};
+    toast('Режим виправлення. Карина може виправити цей день до '+unlTime(u.until)+' — хай оновить застосунок.'); }
+  catch(e){ toast('Режим виправлення увімкнено, але дозвіл Карині не збережено: '+e.message); }
+});
 $('#all-yesterday').addEventListener('click', () => { let k = 0; DS.rows.forEach(r => { if(!r.st && !r.sub && yesterday(r)) k++; }); renderDay(); toast('Скопійовано з останнього дня: '+k+' людей. Допишіть гектари й заправку.'); });
 $('#add-person').addEventListener('click', () => { DS.rows.push({...blankRow(''), newp:true}); renderDay(); });
 $('#add-appl').addEventListener('click', () => { DS.appl.push({f:'', t:'', items:[], ha:''}); renderDay(); });
@@ -6392,7 +6416,7 @@ async function checkVersion(){
   }catch(e){}
 }
 setTimeout(checkVersion, 3000); setInterval(checkVersion, 5*60e3);
-document.addEventListener('visibilitychange', () => { if(document.visibilityState==='visible') { checkVersion(); checkDataUpdate(); } });
+document.addEventListener('visibilitychange', () => { if(document.visibilityState==='visible') { checkVersion(); checkDataUpdate(); if(TAB==='day') unlockRefresh(); } });
 
 // ---------- свіжість даних: коли dolynske-data оновлено — плашка «Оновити дані»
 let DATA_SHA = null;
