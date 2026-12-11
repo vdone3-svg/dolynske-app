@@ -356,6 +356,12 @@ dialog.sc-full{padding:0;border:none;background:transparent;max-width:96vw}dialo
         <div class="list" id="own-list"></div><button class="btn small" id="add-own" style="justify-self:start">+ Бензин на власне авто</button>
         <div class="line"><div><label class="note" for="zav-dp">Завоз ДП, л</label><input id="zav-dp" type="number" min="0" inputmode="decimal"></div>
           <div><label class="note" for="zav-bz">Завоз бензину, л</label><input id="zav-bz" type="number" min="0" inputmode="decimal"></div></div>
+        <div id="bar-box" style="border-left:3px solid var(--accent);padding-left:8px;display:grid;gap:6px"><b>🛢 Бочка зимового ДП</b>
+          <div class="note">Залито з баків — списується з ДП1–3, але не як витрата техніки. Заправка з бочки — літри йдуть на машину, бочка зменшується.</div>
+          <div class="line"><div><label class="note" for="bar-in">Залито ДП з баків, л</label><input id="bar-in" type="number" min="0" inputmode="decimal"></div>
+            <div><label class="note" for="bar-add">Добавка (гас / антигель), л</label><input id="bar-add" type="number" min="0" inputmode="decimal"></div></div>
+          <div class="list" id="bar-list"></div><button class="btn small" id="add-bar" style="justify-self:start">+ Заправка з бочки</button>
+          <div class="calc" id="bar-calc"></div></div>
         <div class="line"><div><label class="note" for="dip1">Щуп ДП1, см</label><input id="dip1" type="number" min="0" inputmode="decimal"></div>
           <div><label class="note" for="dip2">Щуп ДП2, см</label><input id="dip2" type="number" min="0" inputmode="decimal"></div>
           <div><label class="note" for="dip3">Щуп ДП3 велика, см</label><input id="dip3" type="number" min="0" inputmode="decimal"></div>
@@ -616,7 +622,7 @@ function fromWorkbook(wb){
 function tankVol(t, cm){ if(!t || cm==null) return null; const R = t.d/2, h = Math.min(cm, t.d);
   return (R*R*Math.acos((R-h)/R) - (R-h)*Math.sqrt(Math.max(0, 2*R*h-h*h)) + t.a*h) * t.len / 1000; }
 function parseFuel(raw){
-  const fuel = [], zav = [], oil = [], dips = [], notes = [];
+  const fuel = [], zav = [], oil = [], dips = [], notes = [], bar = [];
   for(const s of (raw.__fuel||[])){
     let grp = ''; const groups = s.h.map((_, i) => { if(s.g[i]) grp = String(s.g[i]); return grp; });
     for(const row of s.r){
@@ -630,12 +636,13 @@ function parseFuel(raw){
         if(g==='ДП' || g==='БЕНЗИН') fuel.push({d, m:h, l:v, ft: g==='ДП' ? 'ДП' : 'Бензин', mon:d.y*100+d.m});
         else if(g.startsWith('БЕНЗИН (власні')) fuel.push({d, m:'Власне авто', who:h, l:v, ft:'Бензин', mon:d.y*100+d.m});
         else if(g.startsWith('Завоз')) zav.push({d, ft: h.includes('ДП') ? 'ДП' : 'Бензин', l:v});
+        else if(g.startsWith('Бочка')) bar.push({d, k: h.startsWith('Залито') ? 'in' : h.startsWith('Добавка') ? 'add' : 'out', l:v});
         else if(g.startsWith('МАСЛА') && h!=='Масло: на яку техніку') oil.push({d, m:h, q:v});
       });
       if(Object.keys(dip).length) dips.push({d, ...dip});
     }
   }
-  return {fuel, zav, oil, dips, notes};
+  return {fuel, zav, oil, dips, notes, bar};
 }
 
 // ---------- розрахунок (ті самі правила, що в Excel) ----------
@@ -782,8 +789,11 @@ function compute(raw){
     sk.filter(s => s.m===m && after(s) && s.t!=='Початковий залишок').forEach(s => { bal += KPLUS.has(s.t) ? s.q : -s.q; });
     bal -= d3.sum(appl.filter(a => a.mat===m && after(a)), a => a.q);
     if(mm.cat==='ПММ') bal -= d3.sum(fuel.filter(f => f.ft===m && after(f)), f => f.l);
+    if(m==='ДП') bal += d3.sum(FP.bar.filter(b => after(b)), b => b.k==='out' ? b.l : b.k==='in' ? -b.l : 0);   // залито в бочку — з баків; з бочки на техніку — не з баків
     return {m, cat:mm.cat, u:mm.u, inv:true, bal, used, d0, first:!inv.length && !dip};
   });
+  const bs = k => d3.sum(FP.bar.filter(b => b.k===k), b => b.l);
+  M.barrel = {in:bs('in'), add:bs('add'), out:bs('out'), bal:bs('in') + bs('add') - bs('out'), last:d3.max(FP.bar, b => b.d.n) || null};
   M.warn = warn;
   M.lastDate = d3.max([...works, ...fuel, ...appl, ...harv].map(x => x.d.n));
   return M;
@@ -1308,6 +1318,7 @@ function renderStock(){
   const box = document.getElementById('stock-tiles'); box.replaceChildren();
   MODEL.grain.forEach(g => box.append(el('div', {style:'border-left:4px solid '+cropColor(g.p)}, el('span', {}, g.p), el('b', {}, nf(g.bal/1000)+' т'), el('span', {}, 'з '+dateTxt(g.d0)))));
   MODEL.stock.filter(s => s.cat==='ПММ' && s.inv).forEach(s => box.append(el('div', {}, el('span', {}, s.m+' (за обліком)'), el('b', {}, nf(s.bal, fmt0)+' л'), el('span', {}, 'від '+dateTxt(s.d0)))));
+  const B = MODEL.barrel; if(B && (B.in || B.add || B.out)) box.append(el('div', {style:'border-left:4px solid var(--accent)'}, el('span', {}, '🛢 Бочка зимове ДП'), el('b', {}, nf(B.bal, fmt0)+' л'), el('span', {}, 'залито '+nf(B.in, fmt0)+(B.add ? ' + добавка '+nf(B.add, fmt0) : '')+' − видано '+nf(B.out, fmt0))));
   const noinv = MODEL.stock.filter(s => !s.inv && s.used > 0).length;
   box.append(el('div', {}, el('span', {}, 'ЗЗР, добрива, насіння'), el('b', {}, String(noinv)), el('span', {}, noinv ? 'матеріалів без інвентаризації' : 'усі з інвентаризацією')));
   document.getElementById('stock-note').textContent = 'Залишок зерна = початковий залишок + надійшло з поля − відвантаження − видачі. Залишки ЗЗР, добрив і насіння рахуються від інвентаризації, а без неї — від першого постачання: постачання − внесено на поля після нього.';
@@ -1359,7 +1370,7 @@ function toast(t){ const x = toastEl(); x.textContent = t; x.style.opacity = 1; 
 const toSerial = s => Math.round(Date.parse(s+'T00:00:00Z')/864e5) + 25569;
 const isoOf = n => { const d = dt(n); return d.y+'-'+String(d.m).padStart(2,'0')+'-'+String(d.d).padStart(2,'0'); };
 let ROLE = 'b', TAB = 'day', REAL_ROLE = 'b';   // REAL_ROLE — роль входу; ROLE — що показуємо (власник може дивитись «як Каріна / як Вова»)
-const APP_VER = '11.12a';
+const APP_VER = '11.12b';
 const TABS = [['report','📋 Звіт дня'],['tasks','🎯 Завдання'],['day','День'],['plan','План'],['map','Карта'],['scout','Огляди'],['agro','Агрозвіт'],['history','Історія поля'],['overview','Огляд'],['fields','Поля'],['inputs','Гібриди і ресурси'],['fuel','Пальне'],['tech','Техніка'],['batt','🔋 АКБ'],['stock','Склад'],['journal','Журнал'],['settings','Довідники']];
 function pushRow(sheet, obj){ const s = RAW[sheet]; s.r.push(s.h.map(h => obj[h] ?? null)); }
 function recompute(){ const keep = YEAR; MODEL = compute(RAW); if(MODEL.years.includes(keep)) YEAR = keep; }
@@ -1395,7 +1406,7 @@ const dayPath = d => 'days/'+d.slice(0,4)+'/'+d+'.json';
 const isClosed = d => !!DOCS[dayPath(d)];
 const blankRow = (p, sub=false) => ({id:++uid, p, st:'', op:'', f:'', m:'', q:'', u:'', fuel:'', oil:'', oilq:'', sub});
 let DS = null;
-function newDay(){ DS = {rows: REF.people.map(p => blankRow(p)), appl:[], own:[], misc:[], ship:[], gm:[], zav:[]}; ['zav-dp','zav-bz','dip1','dip2','dip3','dipb'].forEach(id => $('#'+id).value = ''); }
+function newDay(){ DS = {rows: REF.people.map(p => blankRow(p)), appl:[], own:[], misc:[], ship:[], gm:[], zav:[], bar:[]}; DRAFT_INPUTS.forEach(id => $('#'+id).value = ''); }
 function dl(id, items){ return el('datalist', {id}, items.map(v => el('option', {value:v}))); }
 function initRef(){
   OP = Object.fromEntries(REF.ops.map(o => [o.n, o])); FIELD = Object.fromEntries(REF.allFields.map(f => [f.n, f]));
@@ -1723,6 +1734,17 @@ function renderAppl(){
 // «Різне»: пальне не під людину з табеля — обов'язково кому і навіщо (власник, 25.11)
 const MISC_FT = ['ДП', 'Бензин'];
 const miscBad = m => +m.l > 0 && (!String(m.who||'').trim() || String(m.c||'').trim().length < 5);
+const BAR_G = 'Бочка зимове ДП', BAR_COLS = ['Залито ДП з баків', 'Добавка', 'Видано з бочки'];
+function renderBar(){
+  const box = $('#bar-list'); if(!box) return; DS.bar = DS.bar || [];
+  box.replaceChildren(...DS.bar.map((b, i) => el('div', {class:'line'},
+    el('div', {}, el('label', {class:'note'}, 'Техніка'), el('input', {list:'dl-mach', value:b.m || '', 'aria-label':'Техніка з бочки', on:{change: ev => { b.m = ev.target.value.trim(); renderDay(); }}})),
+    el('div', {}, el('label', {class:'note'}, 'Літрів з бочки'), el('input', {type:'number', min:'0', inputmode:'decimal', value:b.l || '', 'aria-label':'Літрів з бочки', on:{change: ev => { b.l = ev.target.value; renderDay(); }}})),
+    el('div', {class:'acts'}, el('button', {class:'btn small', style:'color:var(--bad)', 'aria-label':'Прибрати', on:{click: () => { DS.bar.splice(i, 1); renderDay(); }}}, '✕')))));
+  const B = MODEL && MODEL.barrel, inD = +$('#bar-in').value||0, add = +$('#bar-add').value||0, out = DS.bar.reduce((a, b) => a + (+b.l||0), 0);
+  const saved = isClosed(DAY) ? 0 : inD + add - out;   // незбережене сьогодні — додаємо до залишку
+  $('#bar-calc').textContent = B && (B.in || B.add || B.out) || saved ? 'У бочці: '+nf((B ? B.bal : 0) + saved, fmt0)+' л'+(B && (B.in || B.add) ? ' (залито '+nf(B.in, fmt0)+(B.add ? ' + добавка '+nf(B.add, fmt0) : '')+' − видано '+nf(B.out, fmt0)+(saved ? '; сьогодні '+(saved > 0 ? '+' : '')+nf(saved, fmt0) : '')+')' : '') : 'Бочка ще порожня';
+}
 function renderMisc(){
   const box = $('#misc-list'); if(!box) return; box.replaceChildren(); DS.misc = DS.misc || [];
   DS.misc.forEach((m, i) => { const bad = miscBad(m);
@@ -1771,6 +1793,7 @@ function dayTotals(){
   let dp = 0, bz = 0; DS.rows.forEach(r => { const f = +r.fuel||0; if(!f) return; (MACH[r.m] && MACH[r.m].fuel==='Бензин') ? bz += f : dp += f; });
   bz += DS.own.reduce((s, o) => s + (+o.l||0), 0);
   (DS.misc||[]).forEach(m => { const l = +m.l||0; m.ft==='Бензин' ? bz += l : dp += l; });
+  (DS.bar||[]).forEach(b => dp += +b.l||0);
   return {people: new Set(DS.rows.filter(r => r.st).map(r => r.p)).size, total: new Set(DS.rows.map(r => r.p)).size,
     ha: work.filter(r => r.u==='га').reduce((s, r) => s + (+r.q||0), 0), dp, bz, oil: DS.rows.reduce((s, r) => s + (+r.oilq||0), 0),
     zzr: DS.appl.reduce((s, a) => s + (+a.ha||0), 0) + work.filter(r => rowKind(r)==='zzr').reduce((s, r) => s + (+r.q||0), 0), ship: DS.ship.reduce((s, x) => s + Math.max(0, (+x.br||0)-(+x.ta||0)), 0)};
@@ -1778,7 +1801,7 @@ function dayTotals(){
 function renderDay(){
   const d = new Date(DAY+'T12:00:00'); $('#date').value = DAY;
   $('#day-title').textContent = d.toLocaleDateString('uk-UA', {weekday:'long', day:'numeric', month:'long', year:'numeric'}).replace(/^./, c => c.toUpperCase());
-  renderShifts(); renderRows(); renderAppl(); renderMisc(); renderZav(); renderSide(); renderDips(); renderGrainTabs(); renderMhRemind(); renderDayRemind(); renderHaConfDay();
+  renderShifts(); renderRows(); renderAppl(); renderMisc(); renderBar(); renderZav(); renderSide(); renderDips(); renderGrainTabs(); renderMhRemind(); renderDayRemind(); renderHaConfDay();
   const t = dayTotals(), closed = isClosed(DAY) && !DS.editing;
   $('#kpis').replaceChildren(...[['Люди заповнено', t.people+' / '+t.total], ['Роботи в полі', nf(t.ha)+' га'], ['ДП за день', nf(t.dp, fmt0)+' л'], ['Бензин', nf(t.bz, fmt0)+' л'],
     ['Масла', nf(t.oil)+' л'], ['Обприскано', nf(t.zzr)+' га'], ['Відвантажено', nf(t.ship/1000)+' т']].map(([a, b]) => el('div', {class:'kpi'}, a, el('b', {}, b))));
@@ -1862,17 +1885,23 @@ function buildDayDoc(){
   DS.own.forEach(o => { if(+o.l) cells.push(['БЕНЗИН (власні', fuelColOf(tpl, o.p, 'БЕНЗИН (власні') >= 0 ? o.p : 'Інший 1', +o.l]); });
   if(+$('#zav-dp').value) cells.push(['Завоз', 'Завоз ДП', +$('#zav-dp').value]);
   if(+$('#zav-bz').value) cells.push(['Завоз', 'Завоз бензин', +$('#zav-bz').value]);
+  // 🛢 бочка зимового ДП (власник 11.12): залито з баків / добавка / заправки з бочки (на машину + «Видано з бочки», щоб баки не списувались двічі)
+  if(+$('#bar-in').value) cells.push([BAR_G, 'Залито ДП з баків', +$('#bar-in').value]);
+  if(+$('#bar-add').value) cells.push([BAR_G, 'Добавка', +$('#bar-add').value]);
+  (DS.bar||[]).forEach(b => { const l = +b.l||0; if(!l || !b.m) return; const ok = fuelColOf(tpl, b.m, 'ДП') >= 0;
+    cells.push(['ДП', ok ? b.m : 'Різне (ДП)', l]); cells.push([BAR_G, 'Видано з бочки', l]);
+    if(!ok) cells.push(['Примітка', 'Примітка (розшифровка «Різне»)', 'ДП '+l+' л — з бочки зимового ДП: '+b.m]); });
   [['Щуп ДП1','#dip1'],['Щуп ДП2','#dip2'],['Щуп ДП3 велика','#dip3'],['Щуп Бензин','#dipb']].forEach(([h, id]) => { const v = $(id).value; if(v!=='') cells.push(['Щуп', h, +v]); });
   DS.ship.forEach(s => { if(s.br && s.ta) rows['Відвантаження'].push({'Дата':n, 'Продукт':s.p, 'Покупець':s.b, 'Марка авто':s.t||null, '№ авто / причепа':s.n||null, 'Водій':s.dr||null, 'Власник авто':s.ow||null, 'Брутто, кг':+s.br, 'Тара, кг':+s.ta}); });
   DS.gm.forEach(g => { if(+g.kg) rows['Рух зерна'].push({'Дата':n, 'Продукт':g.p, 'Тип руху':g.t, 'Кількість, кг':+g.kg, 'Кому / коментар':g.c}); });
-  const inputs = Object.fromEntries(['zav-dp','zav-bz','dip1','dip2','dip3','dipb'].map(id => [id, $('#'+id).value]));
+  const inputs = Object.fromEntries(DRAFT_INPUTS.map(id => [id, $('#'+id).value]));
   const ui = JSON.parse(JSON.stringify({...DS, editing:false})); ui.inputs = inputs;
   return {kind:'day', date:DAY, saved_at:new Date().toISOString(), by: whoName(), ui, rows, fuel:{date:DAY, cells}, ...(shifts.length ? {shifts} : {})};
 }
 function openDay(){
   flushDraft();
   const doc = DOCS[dayPath(DAY)] || (PENDING[dayPath(DAY)] || {}).doc;
-  if(doc && doc.ui){ DS = JSON.parse(JSON.stringify(doc.ui)); DS.editing = false; DS.zav = DS.zav || []; DS.misc = DS.misc || []; const inp = doc.ui.inputs || {}; DRAFT_INPUTS.forEach(id => $('#'+id).value = inp[id] ?? ''); }
+  if(doc && doc.ui){ DS = JSON.parse(JSON.stringify(doc.ui)); DS.editing = false; DS.zav = DS.zav || []; DS.misc = DS.misc || []; DS.bar = DS.bar || []; const inp = doc.ui.inputs || {}; DRAFT_INPUTS.forEach(id => $('#'+id).value = inp[id] ?? ''); }
   else newDay();
   DIRTY = false; DRAFT_TS = 0; draftNote('');
   if(applyDraft(readDraft(LS.get(draftKey(DAY))), doc, 'з цього пристрою')){ DRAFT_DAY = DAY; DRAFT_TIMER = setTimeout(() => pushDraft(DRAFT_DAY), 3000); }   // могло не встигнути в сховище
@@ -1890,7 +1919,7 @@ function renderOtherDrafts(){
 }
 // ---------- ЧЕРНЕТКА ДНЯ: усе введене зберігається одразу, ще до закриття дня
 // на пристрої — миттєво; у сховищі (drafts/) — через 15 с після останньої зміни, щоб продовжити з іншого пристрою
-const DRAFT_INPUTS = ['zav-dp','zav-bz','dip1','dip2','dip3','dipb'];
+const DRAFT_INPUTS = ['zav-dp','zav-bz','dip1','dip2','dip3','dipb','bar-in','bar-add'];
 let DIRTY = false, DRAFT_TS = 0, DRAFT_TIMER = null, DRAFT_DAY = null;
 const draftKey = d => 'dl_draft_'+d, draftPath = d => 'drafts/'+d.slice(0,4)+'/'+d+'.json';
 const hhmm = ts => new Date(ts).toLocaleTimeString('uk-UA', {hour:'2-digit', minute:'2-digit'});
@@ -1900,7 +1929,7 @@ function applyDraft(o, doc, where){
   if(!o || o.cleared || !o.ds || o.day!==DAY) return false;
   if(doc && !(o.ds.editing && o.ts > Date.parse(doc.saved_at || 0))) return false;   // закритий день: лише незавершене виправлення, новіше за закриття
   if(o.ts <= DRAFT_TS) return false;
-  DS = o.ds; DS.zav = DS.zav || []; DS.misc = DS.misc || []; DRAFT_INPUTS.forEach(id => $('#'+id).value = (o.inputs || {})[id] ?? '');
+  DS = o.ds; DS.zav = DS.zav || []; DS.misc = DS.misc || []; DS.bar = DS.bar || []; DRAFT_INPUTS.forEach(id => $('#'+id).value = (o.inputs || {})[id] ?? '');
   DRAFT_TS = o.ts; draftNote('відновлено чернетку від '+hhmm(o.ts)+' ('+where+')'); return true;
 }
 async function loadRemoteDraft(day, doc){
@@ -1945,6 +1974,8 @@ $('#all-yesterday').addEventListener('click', () => { let k = 0; DS.rows.forEach
 $('#add-person').addEventListener('click', () => { DS.rows.push({...blankRow(''), newp:true}); renderDay(); });
 $('#add-appl').addEventListener('click', () => { DS.appl.push({f:'', t:'', items:[], ha:''}); renderDay(); });
 $('#add-misc').addEventListener('click', () => { DS.misc = DS.misc || []; DS.misc.push({ft:'ДП', l:'', who:'', c:''}); renderDay(); });
+$('#add-bar').addEventListener('click', () => { DS.bar = DS.bar || []; DS.bar.push({m:'', l:''}); renderDay(); });
+['bar-in', 'bar-add'].forEach(id => $('#'+id).addEventListener('change', () => renderBar()));
 $('#add-own').addEventListener('click', () => { DS.own.push({p:'', l:''}); renderDay(); });
 /* Власний випадаючий список замість <datalist>: ширший за поле, довгі назви в 2 рядки, фільтр при наборі, без стирання значення */
 const CB = {i:null, box:null, items:[], act:-1};
@@ -2012,17 +2043,18 @@ function renderFuelTable(){
   const cur = +sel.value || months[0];
   sel.replaceChildren(...months.map(k => el('option', k===cur ? {value:k, selected:''} : {value:k}, MON[k%100-1]+' '+Math.floor(k/100))));
   const inM = x => x.d.y*100+x.d.m===cur;
-  const F = FP.fuel.filter(inM), O = FP.oil.filter(inM), Z = FP.zav.filter(inM);
+  const F = FP.fuel.filter(inM), O = FP.oil.filter(inM), Z = FP.zav.filter(inM), BR = (FP.bar || []).filter(inM);
   const dpM = [...new Set(F.filter(f => f.ft==='ДП').map(f => f.m))], bzM = [...new Set(F.filter(f => f.ft==='Бензин' && f.m!=='Власне авто').map(f => f.m))];
   const own = [...new Set(F.filter(f => f.m==='Власне авто').map(f => f.who))], oils = [...new Set(O.map(o => o.m))];
   const y = Math.floor(cur/100), m = cur%100, days = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  const cols = [...dpM.map(x => ['ДП', x]), ['ДП','Всього ДП'], ...bzM.map(x => ['Бензин', x]), ['Бензин','ВСЬОГО бензин'], ...own.map(x => ['Хлопці', x]), ['Хлопці','Всього хлопці'], ['Завоз','ДП'], ['Завоз','Бензин'], ...oils.map(x => ['Масла', x])];
+  const cols = [...dpM.map(x => ['ДП', x]), ['ДП','Всього ДП'], ...bzM.map(x => ['Бензин', x]), ['Бензин','ВСЬОГО бензин'], ...own.map(x => ['Хлопці', x]), ['Хлопці','Всього хлопці'], ['Завоз','ДП'], ['Завоз','Бензин'], ...(BR.length ? [['🛢 Бочка','В бочку з баків'], ['🛢 Бочка','Добавка'], ['🛢 Бочка','З бочки на техніку']] : []), ...oils.map(x => ['Масла', x])];
   const val = (d, [g, h]) => {
     const fd = F.filter(f => f.d.d===d);
     if(g==='ДП') return h==='Всього ДП' ? d3.sum(fd.filter(f => f.ft==='ДП'), f => f.l) : d3.sum(fd.filter(f => f.m===h), f => f.l);
     if(g==='Бензин') return h==='ВСЬОГО бензин' ? d3.sum(fd.filter(f => f.ft==='Бензин' && f.m!=='Власне авто'), f => f.l) : d3.sum(fd.filter(f => f.m===h), f => f.l);
     if(g==='Хлопці') return h==='Всього хлопці' ? d3.sum(fd.filter(f => f.m==='Власне авто'), f => f.l) : d3.sum(fd.filter(f => f.who===h), f => f.l);
     if(g==='Завоз') return d3.sum(Z.filter(z => z.d.d===d && z.ft===h), z => z.l);
+    if(g==='🛢 Бочка') return d3.sum(BR.filter(b => b.d.d===d && b.k===(h.startsWith('В бочку') ? 'in' : h==='Добавка' ? 'add' : 'out')), b => b.l);
     return d3.sum(O.filter(o => o.d.d===d && o.m===h), o => o.q);
   };
   const newSet = new Set(Object.keys(DOCS).filter(k => k.startsWith('days/')).map(k => k.slice(-15,-5)).filter(s => +s.slice(0,4)===y && +s.slice(5,7)===m).map(s => +s.slice(8,10)));
@@ -2038,7 +2070,8 @@ function renderFuelTable(){
   tb.append(body);
   $('#fuel-kpis').replaceChildren(el('div', {class:'kpi'}, 'ДП за місяць', el('b', {}, nf(d3.sum(F.filter(f => f.ft==='ДП'), f => f.l), fmt0)+' л')),
     el('div', {class:'kpi'}, 'Бензин (разом з хлопцями)', el('b', {}, nf(d3.sum(F.filter(f => f.ft==='Бензин'), f => f.l), fmt0)+' л')),
-    el('div', {class:'kpi'}, 'Масла', el('b', {}, nf(d3.sum(O, o => o.q))+' л')), el('div', {class:'kpi'}, 'Завоз ДП', el('b', {}, nf(d3.sum(Z.filter(z => z.ft==='ДП'), z => z.l), fmt0)+' л')));
+    el('div', {class:'kpi'}, 'Масла', el('b', {}, nf(d3.sum(O, o => o.q))+' л')), el('div', {class:'kpi'}, 'Завоз ДП', el('b', {}, nf(d3.sum(Z.filter(z => z.ft==='ДП'), z => z.l), fmt0)+' л')),
+    MODEL.barrel && (MODEL.barrel.in || MODEL.barrel.add) ? el('div', {class:'kpi'}, '🛢 Бочка зимове ДП — залишок', el('b', {}, nf(MODEL.barrel.bal, fmt0)+' л')) : '');
 }
 $('#fuel-month').addEventListener('change', renderFuelTable);
 
@@ -3389,6 +3422,7 @@ function applyDoc(raw, doc){
 const EXTRA_COLS = {'Відвантаження':['Власник авто'], 'Склад':['Фото накладної']};   // нові колонки, яких немає в базовому знімку
 function rebuild(){
   RAW = JSON.parse(JSON.stringify(BASE));
+  (RAW.__fuel || []).forEach(fs => { if(fuelColOf(fs, BAR_COLS[0], 'Бочка') >= 0) return; BAR_COLS.forEach((h, i) => { fs.g.push(i ? null : BAR_G); fs.h.push(h); }); fs.r.forEach(r => { while(r.length < fs.h.length) r.push(null); }); });   // 🛢 бочка зимового ДП (11.12)
   Object.entries(EXTRA_COLS).forEach(([sh, cols]) => { const t = RAW[sh]; if(!t) return; cols.forEach(c => { if(!t.h.includes(c)){ t.h.push(c); t.r.forEach(r => r.push(null)); } }); });
   const all = {...DOCS}; Object.entries(PENDING).forEach(([p, x]) => { if(!all[p]) all[p] = x.doc; });
   const keys = Object.keys(all).sort();
