@@ -1371,7 +1371,7 @@ function toast(t){ const x = toastEl(); x.textContent = t; x.style.opacity = 1; 
 const toSerial = s => Math.round(Date.parse(s+'T00:00:00Z')/864e5) + 25569;
 const isoOf = n => { const d = dt(n); return d.y+'-'+String(d.m).padStart(2,'0')+'-'+String(d.d).padStart(2,'0'); };
 let ROLE = 'b', TAB = 'day', REAL_ROLE = 'b';   // REAL_ROLE — роль входу; ROLE — що показуємо (власник може дивитись «як Каріна / як Вова»)
-const APP_VER = '11.12c';
+const APP_VER = '12.12a';
 const TABS = [['report','📋 Звіт дня'],['tasks','🎯 Завдання'],['day','День'],['plan','План'],['map','Карта'],['scout','Огляди'],['agro','Агрозвіт'],['history','Історія поля'],['overview','Огляд'],['fields','Поля'],['inputs','Гібриди і ресурси'],['fuel','Пальне'],['tech','Техніка'],['batt','🔋 АКБ'],['stock','Склад'],['journal','Журнал'],['settings','Довідники']];
 function pushRow(sheet, obj){ const s = RAW[sheet]; s.r.push(s.h.map(h => obj[h] ?? null)); }
 function recompute(){ const keep = YEAR; MODEL = compute(RAW); if(MODEL.years.includes(keep)) YEAR = keep; }
@@ -2733,13 +2733,26 @@ function renderBattReg(){
       el('td', {class:'l'}, b.type),
       el('td', {class:'l'}, b.brand),
       el('td', {style:'color:'+BATT_STATUS_COLOR[b.status]}, BATT_STATUS[b.status]||b.status),
-      el('td', {}, b.location||'—'),
+      el('td', {}, battLoc(b)),
       el('td', {class:'note'}, b._installed||'—'));
     tr.addEventListener('click', () => showBattDetail(b.id));
     return tr;
   })));
   c.append(el('div', {class:'tablewrap'}, tbl));
 }
+
+// --- Час запису журналу АКБ — місцевий (Київ), не UTC
+function battTs(){ const d=new Date(); return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16); }
+// --- Список техніки для поля «Знято з техніки»
+function battFromSel(val){
+  const sel = el('select', {style:'width:100%'});
+  sel.append(el('option', {value:''}, '— не вказано —'));
+  const names = REF.mach.map(m => m.n);
+  names.forEach(n => sel.append(el('option', {value:n, selected:n===val}, n)));
+  if(val && !names.includes(val)) sel.append(el('option', {value:val, selected:true}, val));
+  return sel;
+}
+function battLoc(b){ return (b.location||'—') + (b.status!=='on_tech' && b.status!=='written_off' && b.from_tech ? ' · знято з '+b.from_tech : ''); }
 
 // --- Автонумерація: наступний вільний номер
 function nextBattId(){
@@ -2860,20 +2873,32 @@ function showBattForm(bat){
     techRow.append(techSel);
     destWrap.append(techRow);
 
-    // Підказка для складу
-    const condNote = el('div', {class:'note', style:'font-size:12px;color:var(--muted);margin-bottom:4px'}, '');
+    // Склад: «Знято з техніки»
+    const condNote = el('div', {style:'margin-bottom:8px'});
+    condNote.append(el('label', {class:'note', style:'display:block;margin-bottom:2px'}, '🚜 Знято з техніки'));
+    const fromSel = battFromSel('');
+    inputs['_from_tech'] = fromSel;
+    condNote.append(fromSel);
     destWrap.append(condNote);
 
     inputs['_dest_place'] = {get:()=>activePlace, getTech:()=>techSel.value};
     box.append(destWrap, techRow);
   } else {
-    // Редагування: показати дату установки
-    const wrap = el('div', {style:'margin-bottom:8px'});
+    // Редагування: дата установки — лише для АКБ на техніці
+    const wrap = el('div', {style:'margin-bottom:8px'}); if(bat.status!=='on_tech') wrap.hidden = true;
     wrap.append(el('label', {class:'note', style:'display:block;margin-bottom:2px'}, 'Дата установки'));
     const inp = el('input', {type:'date', value:bat._installed||DAY, style:'width:100%'});
     inputs['_installed'] = inp;
     wrap.append(inp);
     box.append(wrap);
+    if(bat.status!=='on_tech'){
+      const fw = el('div', {style:'margin-bottom:8px'});
+      fw.append(el('label', {class:'note', style:'display:block;margin-bottom:2px'}, '🚜 Знято з техніки'));
+      const fromSel = battFromSel(bat.from_tech||'');
+      inputs['_from_tech'] = fromSel;
+      fw.append(fromSel);
+      box.append(fw);
+    }
   }
 
   const btns = el('div', {style:'display:flex;gap:8px;margin-top:14px'});
@@ -2895,26 +2920,27 @@ function showBattForm(bat){
       cca: +inputs.cca.value||0,
       note: inputs.note.value
     };
+    if(inputs['_from_tech']) obj.from_tech = inputs['_from_tech'].value;
     if(isNew){
       const place = inputs['_dest_place'].get();
       if(place==='tech'){
         const tech = inputs['_dest_tech'].value;
-        obj.status = 'on_tech'; obj.location = tech; obj._installed = DAY;
+        obj.status = 'on_tech'; obj.location = tech; obj._installed = DAY; obj.from_tech = '';
         // якщо на техніці вже стоїть АКБ — зняти на склад (робочий)
         const existing = battOnTech(tech);
         existing.forEach(eb => {
-          eb.status = 'storage_ok'; eb.location = 'склад'; eb._installed = null;
-          BATT.log.push({ts:new Date().toISOString().slice(0,16), bat:eb.id, action:'remove', from:tech, to:'склад', reason:'заміна на '+id, note:'', by:whoName()});
+          eb.status = 'storage_ok'; eb.location = 'склад'; eb._installed = null; eb.from_tech = tech;
+          BATT.log.push({ts:battTs(), bat:eb.id, action:'remove', from:tech, to:'склад', reason:'заміна на '+id, note:'', by:whoName()});
         });
         BATT.batteries.push(obj);
-        BATT.log.push({ts:new Date().toISOString().slice(0,16), bat:id, action:'install', from:'новий', to:tech, reason:'новий', note:'', by:whoName()});
+        BATT.log.push({ts:battTs(), bat:id, action:'install', from:'новий', to:tech, reason:'новий', note:'', by:whoName()});
       } else {
         obj.status = place; obj.location = 'склад'; obj._installed = null;
         BATT.batteries.push(obj);
-        BATT.log.push({ts:new Date().toISOString().slice(0,16), bat:id, action:'install', from:'новий', to:'склад ('+(place==='storage_ok'?'робочий':'несправний')+')', reason:'новий', note:'', by:whoName()});
+        BATT.log.push({ts:battTs(), bat:id, action:'install', from:'новий', to:'склад ('+(place==='storage_ok'?'робочий':'несправний')+')', reason:'новий', note:'', by:whoName()});
       }
     } else {
-      obj._installed = inputs['_installed'] ? inputs['_installed'].value : bat._installed;
+      obj._installed = inputs['_installed'] && bat.status==='on_tech' ? inputs['_installed'].value : bat._installed;
       Object.assign(bat, obj);
     }
     overlay.remove();
@@ -2940,6 +2966,7 @@ function showBattDetail(id){
     +'<div style="color:'+BATT_STATUS_COLOR[bat.status]+';font-weight:700;margin-bottom:8px">'+statusTxt+(bat.location && bat.status==='on_tech' ? ' · '+bat.location : '')+'</div>'
     +'<div class="note">Ємність: '+bat.capacity+' А·год'+(bat.cca?' · Пусковий: '+bat.cca+' А':'')+'</div>'
     +'<div class="note">Встановлено: '+(bat._installed||'?')+'</div>'
+    +(bat.status!=='on_tech' && bat.from_tech ? '<div class="note">🚜 Знято з: '+bat.from_tech+'</div>' : '')
     +(bat.note?'<div class="note">📝 '+bat.note+'</div>':'')
     +'<h4 style="margin:14px 0 6px">Історія рухів</h4>';
 
@@ -2982,7 +3009,7 @@ function showBattDetail(id){
       if(!confirm('Списати '+bat.id+'?')) return;
       const from = bat.location;
       bat.status = 'written_off'; bat.location = 'списано';
-      BATT.log.push({ts:new Date().toISOString().slice(0,16), bat:bat.id, action:'write_off', from, to:'списано', reason:'вийшов з ладу', note:'', by:whoName()});
+      BATT.log.push({ts:battTs(), bat:bat.id, action:'write_off', from, to:'списано', reason:'вийшов з ладу', note:'', by:whoName()});
       overlay.remove();
       try { await saveBatt(); toast(bat.id+' списано'); } catch(e){ toast('Помилка: '+e.message); }
       renderBatt();
@@ -3071,19 +3098,20 @@ function showBattMove(batId, action){
       // якщо на техніці вже стоїть АКБ — зняти його на склад як робочий
       const existing = battOnTech(tech);
       existing.forEach(eb => {
-        eb.status = 'storage_ok'; eb.location = 'склад'; eb._installed = null;
-        BATT.log.push({ts:new Date().toISOString().slice(0,16), bat:eb.id, action:'remove', from:tech, to:'склад (робочий)', reason:'заміна на '+bid, note:'', by:whoName()});
+        eb.status = 'storage_ok'; eb.location = 'склад'; eb._installed = null; eb.from_tech = tech;
+        BATT.log.push({ts:battTs(), bat:eb.id, action:'remove', from:tech, to:'склад (робочий)', reason:'заміна на '+bid, note:'', by:whoName()});
       });
-      bat.status = 'on_tech'; bat.location = tech; bat._installed = DAY;
+      bat.status = 'on_tech'; bat.location = tech; bat._installed = DAY; bat.from_tech = '';
     } else if(act==='remove'){
       const cond = condSel.value; // 'storage_ok' або 'storage_bad'
       to = 'склад ('+(cond==='storage_ok'?'робочий':'несправний')+')';
+      if(bat.status==='on_tech') bat.from_tech = bat.location;
       bat.status = cond; bat.location = 'склад'; bat._installed = null;
     } else if(act==='write_off'){
       to = 'списано';
       bat.status = 'written_off'; bat.location = 'списано'; bat._installed = null;
     }
-    BATT.log.push({ts:new Date().toISOString().slice(0,16), bat:bid, action:act, from, to, reason:reasonSel.value, note:noteInp.value, by:whoName()});
+    BATT.log.push({ts:battTs(), bat:bid, action:act, from, to, reason:reasonSel.value, note:noteInp.value, by:whoName()});
     overlay.remove();
     try { await saveBatt(); toast('Рух '+bid+' записано'); } catch(e){ toast('Помилка: '+e.message); }
     renderBatt();
@@ -3098,7 +3126,7 @@ function showBattMove(batId, action){
 async function doBattAction(batId, action, from, to, reason){
   const bat = battById(batId);
   if(!bat) return;
-  BATT.log.push({ts:new Date().toISOString().slice(0,16), bat:batId, action, from, to, reason, note:'', by:whoName()});
+  BATT.log.push({ts:battTs(), bat:batId, action, from, to, reason, note:'', by:whoName()});
   try { await saveBatt(); toast(BATT_ACTIONS[action]+' '+batId); } catch(e){ toast('Помилка: '+e.message); }
   renderBatt();
 }
