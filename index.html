@@ -228,6 +228,7 @@ dialog::backdrop{background:rgb(0 0 0 / .4)}
 table.dense th,table.dense td{padding:5px 6px;font-size:12px}
 table.dense th{position:sticky;top:0;background:var(--surface)}
 tr.total td{font-weight:700;background:var(--accent-soft)}
+td.bad,.kpi b.bad{color:var(--bad);font-weight:700}
 td.new{background:color-mix(in srgb,var(--good) 16%,transparent)}
 td input,td select{min-height:30px;padding:4px 6px;font-size:13px}
 .empty{color:var(--muted);font-size:13px;padding:10px 0}
@@ -453,6 +454,12 @@ dialog.sc-full{padding:0;border:none;background:transparent;max-width:96vw}dialo
 
   <!-- ПАЛЬНЕ -->
   <main class="pane" id="pane-fuel">
+    <section class="card" id="fuel-move-card" hidden><div class="sechead"><div><h2>⛽ Рух пального з вересня: облік і заміри</h2>
+      <div class="note" id="fuel-move-note"></div></div></div>
+      <div class="kpis" id="fuel-move-kpis"></div>
+      <div class="tablewrap"><table id="fuel-move-table" class="dense"></table></div>
+      <h3 style="margin:14px 0 4px;font-size:14px">Заміри щупом</h3>
+      <div class="tablewrap"><table id="fuel-dips-table" class="dense"></table></div></section>
     <section class="card"><div class="sechead"><div><h2>Пальне — звична таблиця</h2><div class="note">Рядок — день, колонки — техніка. Те, що обліковець вносить у табелі дня, з'являється тут саме.</div></div>
       <div class="toolbar"><label class="note" for="fuel-month">Місяць</label><select id="fuel-month"></select></div></div>
       <div class="kpis" id="fuel-kpis"></div>
@@ -678,7 +685,7 @@ function compute(raw){
     return w;
   }).filter(Boolean);
   const FP = parseFuel(raw); const fuel = FP.fuel; M.FP = FP;
-  const tanks = {}; rowsOf(raw,'Д_Резервуари').forEach(r => { tanks[str(r['Бак'])] = {len:num(r['Довжина L, см']), d:num(r['Діаметр / висота D, см']), a:num(r['Пряма ділянка a, см'])||0}; });
+  const tanks = {}; M.tanks = tanks; rowsOf(raw,'Д_Резервуари').forEach(r => { tanks[str(r['Бак'])] = {len:num(r['Довжина L, см']), d:num(r['Діаметр / висота D, см']), a:num(r['Пряма ділянка a, см'])||0}; });
   const fullDip = {ДП: null, Бензин: null};
   FP.dips.forEach(x => {
     if(x['ДП1']!=null && x['ДП2']!=null && x['ДП3 велика']!=null){ const v = tankVol(tanks['ДП1'], x['ДП1'])+tankVol(tanks['ДП2'], x['ДП2'])+tankVol(tanks['ДП3 велика'], x['ДП3 велика']);
@@ -1371,7 +1378,7 @@ function toast(t){ const x = toastEl(); x.textContent = t; x.style.opacity = 1; 
 const toSerial = s => Math.round(Date.parse(s+'T00:00:00Z')/864e5) + 25569;
 const isoOf = n => { const d = dt(n); return d.y+'-'+String(d.m).padStart(2,'0')+'-'+String(d.d).padStart(2,'0'); };
 let ROLE = 'b', TAB = 'day', REAL_ROLE = 'b';   // REAL_ROLE — роль входу; ROLE — що показуємо (власник може дивитись «як Каріна / як Вова»)
-const APP_VER = '12.12a';
+const APP_VER = '16.12a';
 const TABS = [['report','📋 Звіт дня'],['tasks','🎯 Завдання'],['day','День'],['plan','План'],['map','Карта'],['scout','Огляди'],['agro','Агрозвіт'],['history','Історія поля'],['overview','Огляд'],['fields','Поля'],['inputs','Гібриди і ресурси'],['fuel','Пальне'],['tech','Техніка'],['batt','🔋 АКБ'],['stock','Склад'],['journal','Журнал'],['settings','Довідники']];
 function pushRow(sheet, obj){ const s = RAW[sheet]; s.r.push(s.h.map(h => obj[h] ?? null)); }
 function recompute(){ const keep = YEAR; MODEL = compute(RAW); if(MODEL.years.includes(keep)) YEAR = keep; }
@@ -1393,7 +1400,7 @@ function renderAll(){
   renderYears();
   ({day:renderDay, overview:() => { renderCrops(); renderYoY(); renderFuelMonthly(); renderMachines(); renderQA(); },
     fields:() => { renderFields(); renderFieldCard(); }, plan:renderPlan, tasks:renderTasks, report:renderReport, history:renderHistory, map:renderMap, scout:renderScouts, agro:renderAgro, inputs:() => { renderHybrids(); renderInputs(); renderTpl(); },
-    fuel:renderFuelTable, tech:renderTech, batt:renderBatt, stock:() => { renderStock(); renderStockTable(); renderInvLines(); renderSup(); }, journal:() => { if(ROLE==='a'){ $('#jr-card').hidden = true; $('#jr-day-card').hidden = true; $('#zzr-card').hidden = false; renderZzr(); return; } renderJournal(); renderZzr(); }, settings:() => { renderSettings(); renderAnthropicKeyBlock(); }})[TAB]();
+    fuel:() => { renderFuelMove(); renderFuelTable(); }, tech:renderTech, batt:renderBatt, stock:() => { renderStock(); renderStockTable(); renderInvLines(); renderSup(); }, journal:() => { if(ROLE==='a'){ $('#jr-card').hidden = true; $('#jr-day-card').hidden = true; $('#zzr-card').hidden = false; renderZzr(); return; } renderJournal(); renderZzr(); }, settings:() => { renderSettings(); renderAnthropicKeyBlock(); }})[TAB]();
 }
 function markRot(){ $('#rot-save').classList.add('primary'); $('#rot-save').textContent = 'Зберегти сівозміну *'; }
 $('#btn-xlsx').addEventListener('click', () => toast('У робочій версії тут завантажиться «Загальний_звіт_Долинське.xlsx» з усіма внесеними днями'));
@@ -2099,6 +2106,93 @@ function renderFuelTable(){
     MODEL.barrel && (MODEL.barrel.in || MODEL.barrel.add) ? el('div', {class:'kpi'}, '🛢 Бочка зимове ДП — залишок', el('b', {}, nf(MODEL.barrel.bal, fmtL)+' л')) : '');
 }
 $('#fuel-month').addEventListener('change', renderFuelTable);
+// ---------- ⛽ РУХ ПАЛЬНОГО: облік Карини vs заміри щупом, помісячно з вересня 2026 (власник 16.12)
+// ДП — баки ДП1, ДП2, ДП3; бензин — одна ємність на машини й «хлопців». Облік = останній замір + завоз − видано (− в бочку зимового ДП + з бочки).
+// Замір рахується на кінець дня. Незаміряний бак ДП у замірі — рахуємо порожнім і позначаємо «*»; облік від такого заміру не перезапускається.
+const FM_START = Date.UTC(2026, 8, 1)/864e5 + 25569;   // 01.09.2026 як serial Excel
+function fuelMove(){
+  const FP = MODEL.FP, T = MODEL.tanks || {}, DPT = ['ДП1','ДП2','ДП3 велика'];
+  const isOwn = f => f.m==='Власне авто';
+  const dayFlow = new Map(); const fl = n => { if(!dayFlow.has(n)) dayFlow.set(n, {dpOut:0, bmOut:0, bhOut:0, dpIn:0, bIn:0, barIn:0, barOut:0}); return dayFlow.get(n); };
+  FP.fuel.forEach(f => { const x = fl(f.d.n); if(f.ft==='ДП') x.dpOut += f.l; else if(isOwn(f)) x.bhOut += f.l; else x.bmOut += f.l; });
+  FP.zav.forEach(z => { const x = fl(z.d.n); if(z.ft==='ДП') x.dpIn += z.l; else x.bIn += z.l; });
+  (FP.bar || []).forEach(b => { const x = fl(b.d.n); if(b.k==='in') x.barIn += b.l; else if(b.k==='out') x.barOut += b.l; });
+  const dips = FP.dips.map(x => {
+    const dpK = DPT.filter(k => x[k]!=null), dpMiss = DPT.filter(k => x[k]==null);
+    const dp = dpK.length ? d3.sum(dpK, k => tankVol(T[k], x[k])) : null;
+    const b = x['Бензин']!=null ? tankVol(T['Бензин'], x['Бензин']) : null;
+    return {d:x.d, n:x.d.n, raw:x, dp, dpMiss:dpK.length ? dpMiss : [], b};
+  }).filter(x => x.dp!=null || x.b!=null).sort((a, b) => a.n-b.n);
+  const anchorDp = dips.find(x => x.n >= FM_START && x.dp!=null && !x.dpMiss.length), anchorB = dips.find(x => x.n >= FM_START && x.b!=null);
+  if(!anchorDp && !anchorB) return null;
+  const days = [...dayFlow.keys(), ...dips.map(x => x.n)].filter(n => n >= FM_START);
+  const lastN = Math.max(d3.max(days) || FM_START, ...[anchorDp, anchorB].filter(Boolean).map(a => a.n));
+  const sumFlow = (a, b, f) => { let s = 0; for(const [n, x] of dayFlow) if(n >= a && n <= b) s += f(x); return s; };
+  const dpNet = x => x.dpIn - x.dpOut - x.barIn + x.barOut, bNet = x => x.bIn - x.bmOut - x.bhOut;
+  // залишок на 01.09 — назад від першого заміру (замір — на кінець дня)
+  let dpBook = anchorDp ? anchorDp.dp - sumFlow(FM_START, anchorDp.n, dpNet) : null;
+  let bBook = anchorB ? anchorB.b - sumFlow(FM_START, anchorB.n, bNet) : null;
+  const months = [], meas = [], dipBy = new Map(dips.filter(x => x.n >= FM_START).map(x => [x.n, x]));
+  let mon = null;
+  for(let n = FM_START; n <= lastN; n++){
+    const t = new Date(Math.round((n-25569)*864e5)), key = t.getUTCFullYear()*100 + t.getUTCMonth()+1;
+    if(!mon || mon.key!==key){ mon = {key, dp0:dpBook, b0:bBook, dpIn:0, dpOut:0, barIn:0, barOut:0, bIn:0, bmOut:0, bhOut:0, dips:[]}; months.push(mon); }
+    const x = dayFlow.get(n);
+    if(x){ mon.dpIn += x.dpIn; mon.dpOut += x.dpOut; mon.barIn += x.barIn; mon.barOut += x.barOut; mon.bIn += x.bIn; mon.bmOut += x.bmOut; mon.bhOut += x.bhOut;
+      if(dpBook!=null) dpBook += dpNet(x); if(bBook!=null) bBook += bNet(x); }
+    const dp = dipBy.get(n);
+    if(dp){
+      const m = {d:dp.d, n, raw:dp.raw, dpMiss:dp.dpMiss, dpFact:dp.dp, dpBook, bFact:dp.b, bBook};
+      m.dpDiff = dp.dp!=null && dpBook!=null ? dp.dp - dpBook : null; m.bDiff = dp.b!=null && bBook!=null ? dp.b - bBook : null;
+      if(dp.dp!=null && !dp.dpMiss.length) dpBook = dp.dp;   // після повного заміру облік продовжуємо від факту
+      if(dp.b!=null) bBook = dp.b;
+      m.start = (anchorDp && n===anchorDp.n) || (anchorB && n===anchorB.n);
+      meas.push(m); mon.dips.push(m);
+    }
+    mon.dp1 = dpBook; mon.b1 = bBook;
+  }
+  return {months, meas, anchorDp, anchorB};
+}
+function renderFuelMove(){
+  const card = $('#fuel-move-card'); if(!card) return; card.hidden = ROLE!=='o'; if(ROLE!=='o') return;
+  const R = fuelMove(), tb = $('#fuel-move-table'), td2 = $('#fuel-dips-table');
+  if(!R){ $('#fuel-move-note').textContent = 'Немає жодного заміру щупом з 01.09.2026 — облік нема від чого рахувати. Внесіть замір у «Дні» (Пальне → Щуп).'; $('#fuel-move-kpis').replaceChildren(); tb.replaceChildren(); td2.replaceChildren(); return; }
+  const L = v => v==null ? '—' : nf(v, fmt0), dd = d => String(d.d).padStart(2,'0')+'.'+String(d.m).padStart(2,'0')+'.'+d.y;
+  const sg = v => v==null ? '—' : (v > 0.5 ? '+' : v < -0.5 ? '−' : '')+nf(Math.abs(v), fmt0);
+  const dcls = v => v!=null && Math.abs(v) >= 100 ? 'bad' : '';
+  $('#fuel-move-note').textContent = 'Облік — записи Карини (до 30.11 — файли бухгалтера): завоз і видача. Залишок за обліком на 01.09 пораховано назад від заміру '
+    +(R.anchorDp ? dd(R.anchorDp.d) : '—')+'; після кожного повного заміру облік продовжується від факту. Факт — заміри щупом, переведені в літри за розмірами ємностей. Розбіжність = факт − облік: «+» — пального більше, ніж за записами, «−» — менше. Бензин для машин і для хлопців — з однієї ємності, тому залишок і розбіжність по бензину спільні.';
+  const lastM = R.months[R.months.length-1], last = R.meas[R.meas.length-1];
+  $('#fuel-move-kpis').replaceChildren(
+    el('div', {class:'kpi'}, 'ДП за обліком зараз', el('b', {}, L(lastM.dp1)+' л')),
+    el('div', {class:'kpi'}, 'Бензин за обліком зараз', el('b', {}, L(lastM.b1)+' л')),
+    last ? el('div', {class:'kpi'}, 'Замір '+dd(last.d)+' — розбіжність ДП', el('b', {class:dcls(last.dpDiff)}, sg(last.dpDiff)+' л'+(last.dpMiss.length ? ' *' : ''))) : '',
+    last ? el('div', {class:'kpi'}, 'Замір '+dd(last.d)+' — розбіжність бензин', el('b', {class:dcls(last.bDiff)}, sg(last.bDiff)+' л')) : '');
+  tb.replaceChildren(el('thead', {}, el('tr', {}, el('th', {class:'l'}, 'Місяць'), el('th', {class:'l'}, 'Показник, л'), el('th', {}, 'ДП'), el('th', {}, 'Бензин — наші машини'), el('th', {}, 'Бензин — хлопці (власні авто)'))));
+  const body = el('tbody');
+  const row = (mName, lab, dp, bm, bh, o={}) => {
+    const tr = el('tr', o.total ? {class:'total'} : {}, el('td', {class:'l'}, mName), el('td', {class:'l'}, lab), el('td', {class:o.dcls||''}, dp));
+    if(o.span) tr.append(el('td', {colspan:2, style:'text-align:center', class:o.bcls||''}, bm)); else tr.append(el('td', {}, bm), el('td', {}, bh));
+    return tr; };
+  [...R.months].reverse().forEach(m => {
+    const name = MON[m.key%100-1]+' '+Math.floor(m.key/100);
+    body.append(row(name, 'Залишок на початок (облік)', L(m.dp0), L(m.b0)+' (машини + хлопці)', '', {span:true}));
+    if(m.dpIn || m.bIn) body.append(row('', 'Завоз', m.dpIn ? L(m.dpIn) : '—', m.bIn ? L(m.bIn) : '—', '', {span:true}));
+    body.append(row('', 'Видано', nf(m.dpOut, fmtL), nf(m.bmOut, fmtL), nf(m.bhOut, fmtL)));
+    if(m.barIn || m.barOut) body.append(row('', '🛢 Бочка зимового ДП: залито з баків / видано з бочки', L(m.barIn)+' / '+L(m.barOut), '', '', {span:true}));
+    m.dips.forEach(x => body.append(row('', 'Замір '+dd(x.d)+': факт / облік', (x.dpFact!=null ? L(x.dpFact)+' / '+L(x.dpBook) : '—')+(x.dpMiss.length ? ' *' : ''), x.bFact!=null ? L(x.bFact)+' / '+L(x.bBook) : '—', '', {span:true}),
+      (x.start ? row('', 'Стартовий замір — від нього рахується облік', '', '', '', {span:true}) : row('', 'Розбіжність (факт − облік)', sg(x.dpDiff)+(x.dpMiss.length ? ' *' : ''), sg(x.bDiff), '', {span:true, dcls:dcls(x.dpDiff), bcls:dcls(x.bDiff)}))));
+    body.append(row('', 'Залишок на кінець (облік)', L(m.dp1), L(m.b1), '', {span:true, total:true}));
+  });
+  tb.append(body);
+  td2.replaceChildren(el('thead', {}, el('tr', {}, ['Дата', 'ДП1, см', 'ДП2, см', 'ДП3 велика, см', 'ДП факт, л', 'ДП облік, л', 'Розбіжність ДП', 'Бензин, см', 'Бензин факт, л', 'Бензин облік, л', 'Розбіжність бензин'].map((h, i) => el('th', i ? {} : {class:'l'}, h)))),
+    el('tbody', {}, [...R.meas].reverse().map(m => el('tr', {}, el('td', {class:'l'}, dd(m.d)),
+      ...['ДП1','ДП2','ДП3 велика'].map(k => el('td', {}, m.raw[k]!=null ? nf(m.raw[k], fmtL) : (m.dpFact!=null ? 'не заміряно' : '—'))),
+      el('td', {}, L(m.dpFact)), el('td', {}, L(m.dpBook)), el('td', {class:dcls(m.dpDiff)}, m.start ? 'старт' : sg(m.dpDiff)+(m.dpMiss.length ? ' *' : '')),
+      el('td', {}, m.raw['Бензин']!=null ? nf(m.raw['Бензин'], fmtL) : '—'), el('td', {}, L(m.bFact)), el('td', {}, L(m.bBook)), el('td', {class:dcls(m.bDiff)}, m.start ? 'старт' : sg(m.bDiff))))));
+  if(R.meas.some(m => m.dpMiss.length)) td2.append(el('caption', {style:'caption-side:bottom;text-align:left;padding-top:6px', class:'note'}, '* Заміряно не всі баки ДП — незаміряні пораховано як порожні, і облік від такого заміру не перезапускається. Якщо в них є пальне, «плюс» більший на їхній об\'єм. Щоб замір був повним, заміряйте всі три баки (порожній — впишіть 0).'));
+}
+
 
 // ---------- ТЕХНІКА
 // які машини мають лічильник у журналі «Мотогодини»: + CASE 5088; генератор прибрано — його мотогодини й ТО власник веде через Rainbow SCADA (25.11)
