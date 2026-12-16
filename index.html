@@ -1378,7 +1378,7 @@ function toast(t){ const x = toastEl(); x.textContent = t; x.style.opacity = 1; 
 const toSerial = s => Math.round(Date.parse(s+'T00:00:00Z')/864e5) + 25569;
 const isoOf = n => { const d = dt(n); return d.y+'-'+String(d.m).padStart(2,'0')+'-'+String(d.d).padStart(2,'0'); };
 let ROLE = 'b', TAB = 'day', REAL_ROLE = 'b';   // REAL_ROLE — роль входу; ROLE — що показуємо (власник може дивитись «як Каріна / як Вова»)
-const APP_VER = '16.12a';
+const APP_VER = '16.12b';
 const TABS = [['report','📋 Звіт дня'],['tasks','🎯 Завдання'],['day','День'],['plan','План'],['map','Карта'],['scout','Огляди'],['agro','Агрозвіт'],['history','Історія поля'],['overview','Огляд'],['fields','Поля'],['inputs','Гібриди і ресурси'],['fuel','Пальне'],['tech','Техніка'],['batt','🔋 АКБ'],['stock','Склад'],['journal','Журнал'],['settings','Довідники']];
 function pushRow(sheet, obj){ const s = RAW[sheet]; s.r.push(s.h.map(h => obj[h] ?? null)); }
 function recompute(){ const keep = YEAR; MODEL = compute(RAW); if(MODEL.years.includes(keep)) YEAR = keep; }
@@ -2107,8 +2107,8 @@ function renderFuelTable(){
 }
 $('#fuel-month').addEventListener('change', renderFuelTable);
 // ---------- ⛽ РУХ ПАЛЬНОГО: облік Карини vs заміри щупом, помісячно з вересня 2026 (власник 16.12)
-// ДП — баки ДП1, ДП2, ДП3; бензин — одна ємність на машини й «хлопців». Облік = останній замір + завоз − видано (− в бочку зимового ДП + з бочки).
-// Замір рахується на кінець дня. Незаміряний бак ДП у замірі — рахуємо порожнім і позначаємо «*»; облік від такого заміру не перезапускається.
+// ДП — баки ДП1, ДП2, ДП3; бензин — одна ємність на машини й «хлопців». «За записами» = стартовий замір 09.09 + завоз − видано (− в бочку зимового ДП + з бочки),
+// безперервно, фактом НЕ підміняється (власник 16.12: не змішувати облік і факт). Факт — лише заміри. Замір — на кінець дня. Незаміряний бак ДП — порожній, «*».
 const FM_START = Date.UTC(2026, 8, 1)/864e5 + 25569;   // 01.09.2026 як serial Excel
 function fuelMove(){
   const FP = MODEL.FP, T = MODEL.tanks || {}, DPT = ['ДП1','ДП2','ДП3 велика'];
@@ -2144,14 +2144,18 @@ function fuelMove(){
     if(dp){
       const m = {d:dp.d, n, raw:dp.raw, dpMiss:dp.dpMiss, dpFact:dp.dp, dpBook, bFact:dp.b, bBook};
       m.dpDiff = dp.dp!=null && dpBook!=null ? dp.dp - dpBook : null; m.bDiff = dp.b!=null && bBook!=null ? dp.b - bBook : null;
-      if(dp.dp!=null && !dp.dpMiss.length) dpBook = dp.dp;   // після повного заміру облік продовжуємо від факту
-      if(dp.b!=null) bBook = dp.b;
+      const prev = meas.filter(p => !p.start);   // зміна розбіжності з попереднього заміру
+      const pd = [...prev].reverse().find(p => p.dpDiff!=null), pb = [...prev].reverse().find(p => p.bDiff!=null);
+      m.dpDelta = pd && m.dpDiff!=null ? m.dpDiff - pd.dpDiff : null; m.bDelta = pb && m.bDiff!=null ? m.bDiff - pb.bDiff : null;
       m.start = (anchorDp && n===anchorDp.n) || (anchorB && n===anchorB.n);
       meas.push(m); mon.dips.push(m);
     }
     mon.dp1 = dpBook; mon.b1 = bBook;
   }
-  return {months, meas, anchorDp, anchorB};
+  // орієнтовно зараз = останній факт + рух після нього (лише якщо після заміру був рух)
+  const lastDp = [...meas].reverse().find(m => m.dpFact!=null && !m.dpMiss.length), lastB = [...meas].reverse().find(m => m.bFact!=null);
+  const estDp = lastDp ? lastDp.dpFact + sumFlow(lastDp.n+1, lastN, dpNet) : null, estB = lastB ? lastB.bFact + sumFlow(lastB.n+1, lastN, bNet) : null;
+  return {months, meas, anchorDp, anchorB, lastDp, lastB, estDp, estB, afterDp: lastDp && lastN > lastDp.n && sumFlow(lastDp.n+1, lastN, x => Math.abs(dpNet(x))) > 0, afterB: lastB && lastN > lastB.n && sumFlow(lastB.n+1, lastN, x => Math.abs(bNet(x))) > 0};
 }
 function renderFuelMove(){
   const card = $('#fuel-move-card'); if(!card) return; card.hidden = ROLE!=='o'; if(ROLE!=='o') return;
@@ -2161,13 +2165,16 @@ function renderFuelMove(){
   const sg = v => v==null ? '—' : (v > 0.5 ? '+' : v < -0.5 ? '−' : '')+nf(Math.abs(v), fmt0);
   const dcls = v => v!=null && Math.abs(v) >= 100 ? 'bad' : '';
   $('#fuel-move-note').textContent = 'Облік — записи Карини (до 30.11 — файли бухгалтера): завоз і видача. Залишок за обліком на 01.09 пораховано назад від заміру '
-    +(R.anchorDp ? dd(R.anchorDp.d) : '—')+'; після кожного повного заміру облік продовжується від факту. Факт — заміри щупом, переведені в літри за розмірами ємностей. Розбіжність = факт − облік: «+» — пального більше, ніж за записами, «−» — менше. Бензин для машин і для хлопців — з однієї ємності, тому залишок і розбіжність по бензину спільні.';
-  const lastM = R.months[R.months.length-1], last = R.meas[R.meas.length-1];
+    +(R.anchorDp ? dd(R.anchorDp.d) : '—')+' і далі ведеться безперервно лише за записами — фактом не підміняється. Факт — лише заміри щупом, переведені в літри за розмірами ємностей. Розбіжність = факт − за записами, наростаючим з '+(R.anchorDp ? dd(R.anchorDp.d) : 'старту')+': «+» — пального більше, ніж за записами, «−» — менше. Бензин для машин і для хлопців — з однієї ємності, тому залишок і розбіжність по бензину спільні.';
+  const lastM = R.months[R.months.length-1], fD = R.lastDp, fB = R.lastB;
+  const kp = (t, v, sub, cls) => el('div', {class:'kpi'}, t, el('b', cls ? {class:cls} : {}, v), sub ? el('span', {}, sub) : '');
   $('#fuel-move-kpis').replaceChildren(
-    el('div', {class:'kpi'}, 'ДП за обліком зараз', el('b', {}, L(lastM.dp1)+' л')),
-    el('div', {class:'kpi'}, 'Бензин за обліком зараз', el('b', {}, L(lastM.b1)+' л')),
-    last ? el('div', {class:'kpi'}, 'Замір '+dd(last.d)+' — розбіжність ДП', el('b', {class:dcls(last.dpDiff)}, sg(last.dpDiff)+' л'+(last.dpMiss.length ? ' *' : ''))) : '',
-    last ? el('div', {class:'kpi'}, 'Замір '+dd(last.d)+' — розбіжність бензин', el('b', {class:dcls(last.bDiff)}, sg(last.bDiff)+' л')) : '');
+    fD ? kp('ДП — факт за заміром '+dd(fD.d), L(fD.dpFact)+' л', R.afterDp ? 'орієнтовно зараз (факт ± рух після заміру): '+L(R.estDp)+' л' : '') : '',
+    kp('ДП — за записами зараз', L(lastM.dp1)+' л'),
+    fD && !fD.start ? kp('ДП — розбіжність на '+dd(fD.d), sg(fD.dpDiff)+' л', 'факт − за записами', dcls(fD.dpDiff)) : '',
+    fB ? kp('Бензин — факт за заміром '+dd(fB.d), L(fB.bFact)+' л', R.afterB ? 'орієнтовно зараз (факт ± рух після заміру): '+L(R.estB)+' л' : '') : '',
+    kp('Бензин — за записами зараз', L(lastM.b1)+' л'),
+    fB && !fB.start ? kp('Бензин — розбіжність на '+dd(fB.d), sg(fB.bDiff)+' л', 'факт − за записами', dcls(fB.bDiff)) : '');
   tb.replaceChildren(el('thead', {}, el('tr', {}, el('th', {class:'l'}, 'Місяць'), el('th', {class:'l'}, 'Показник, л'), el('th', {}, 'ДП'), el('th', {}, 'Бензин — наші машини'), el('th', {}, 'Бензин — хлопці (власні авто)'))));
   const body = el('tbody');
   const row = (mName, lab, dp, bm, bh, o={}) => {
@@ -2176,21 +2183,22 @@ function renderFuelMove(){
     return tr; };
   [...R.months].reverse().forEach(m => {
     const name = MON[m.key%100-1]+' '+Math.floor(m.key/100);
-    body.append(row(name, 'Залишок на початок (облік)', L(m.dp0), L(m.b0)+' (машини + хлопці)', '', {span:true}));
+    body.append(row(name, 'Залишок на початок (за записами)', L(m.dp0), L(m.b0)+' (машини + хлопці)', '', {span:true}));
     if(m.dpIn || m.bIn) body.append(row('', 'Завоз', m.dpIn ? L(m.dpIn) : '—', m.bIn ? L(m.bIn) : '—', '', {span:true}));
     body.append(row('', 'Видано', nf(m.dpOut, fmtL), nf(m.bmOut, fmtL), nf(m.bhOut, fmtL)));
     if(m.barIn || m.barOut) body.append(row('', '🛢 Бочка зимового ДП: залито з баків / видано з бочки', L(m.barIn)+' / '+L(m.barOut), '', '', {span:true}));
-    m.dips.forEach(x => body.append(row('', 'Замір '+dd(x.d)+': факт / облік', (x.dpFact!=null ? L(x.dpFact)+' / '+L(x.dpBook) : '—')+(x.dpMiss.length ? ' *' : ''), x.bFact!=null ? L(x.bFact)+' / '+L(x.bBook) : '—', '', {span:true}),
-      (x.start ? row('', 'Стартовий замір — від нього рахується облік', '', '', '', {span:true}) : row('', 'Розбіжність (факт − облік)', sg(x.dpDiff)+(x.dpMiss.length ? ' *' : ''), sg(x.bDiff), '', {span:true, dcls:dcls(x.dpDiff), bcls:dcls(x.bDiff)}))));
-    body.append(row('', 'Залишок на кінець (облік)', L(m.dp1), L(m.b1), '', {span:true, total:true}));
+    m.dips.forEach(x => body.append(row('', 'Замір '+dd(x.d)+': факт / за записами', (x.dpFact!=null ? L(x.dpFact)+' / '+L(x.dpBook) : '—')+(x.dpMiss.length ? ' *' : ''), x.bFact!=null ? L(x.bFact)+' / '+L(x.bBook) : '—', '', {span:true}),
+      ...(x.start ? [row('', 'Стартовий замір — від нього рахуються записи', '', '', '', {span:true})] : [row('', 'Розбіжність наростаючим (факт − за записами)', sg(x.dpDiff)+(x.dpMiss.length ? ' *' : ''), sg(x.bDiff), '', {span:true, dcls:dcls(x.dpDiff), bcls:dcls(x.bDiff)}),
+        ...(x.dpDelta!=null || x.bDelta!=null ? [row('', 'у т.ч. з попереднього заміру', sg(x.dpDelta), sg(x.bDelta), '', {span:true})] : [])])));
+    body.append(row('', 'Залишок на кінець (за записами)', L(m.dp1), L(m.b1), '', {span:true, total:true}));
   });
   tb.append(body);
-  td2.replaceChildren(el('thead', {}, el('tr', {}, ['Дата', 'ДП1, см', 'ДП2, см', 'ДП3 велика, см', 'ДП факт, л', 'ДП облік, л', 'Розбіжність ДП', 'Бензин, см', 'Бензин факт, л', 'Бензин облік, л', 'Розбіжність бензин'].map((h, i) => el('th', i ? {} : {class:'l'}, h)))),
+  td2.replaceChildren(el('thead', {}, el('tr', {}, ['Дата', 'ДП1, см', 'ДП2, см', 'ДП3 велика, см', 'ДП факт, л', 'ДП за записами, л', 'Розбіжність ДП наростаючим', 'Бензин, см', 'Бензин факт, л', 'Бензин за записами, л', 'Розбіжність бензин наростаючим'].map((h, i) => el('th', i ? {} : {class:'l'}, h)))),
     el('tbody', {}, [...R.meas].reverse().map(m => el('tr', {}, el('td', {class:'l'}, dd(m.d)),
       ...['ДП1','ДП2','ДП3 велика'].map(k => el('td', {}, m.raw[k]!=null ? nf(m.raw[k], fmtL) : (m.dpFact!=null ? 'не заміряно' : '—'))),
       el('td', {}, L(m.dpFact)), el('td', {}, L(m.dpBook)), el('td', {class:dcls(m.dpDiff)}, m.start ? 'старт' : sg(m.dpDiff)+(m.dpMiss.length ? ' *' : '')),
       el('td', {}, m.raw['Бензин']!=null ? nf(m.raw['Бензин'], fmtL) : '—'), el('td', {}, L(m.bFact)), el('td', {}, L(m.bBook)), el('td', {class:dcls(m.bDiff)}, m.start ? 'старт' : sg(m.bDiff))))));
-  if(R.meas.some(m => m.dpMiss.length)) td2.append(el('caption', {style:'caption-side:bottom;text-align:left;padding-top:6px', class:'note'}, '* Заміряно не всі баки ДП — незаміряні пораховано як порожні, і облік від такого заміру не перезапускається. Якщо в них є пальне, «плюс» більший на їхній об\'єм. Щоб замір був повним, заміряйте всі три баки (порожній — впишіть 0).'));
+  if(R.meas.some(m => m.dpMiss.length)) td2.append(el('caption', {style:'caption-side:bottom;text-align:left;padding-top:6px', class:'note'}, '* Заміряно не всі баки ДП — незаміряні пораховано як порожні. Якщо в них є пальне, «плюс» більший на їхній об\'єм. Щоб замір був повним, заміряйте всі три баки (порожній — впишіть 0).'));
 }
 
 
